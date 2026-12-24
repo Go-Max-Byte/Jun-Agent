@@ -1,0 +1,99 @@
+[
+  {
+    "id": "T-001",
+    "owner": "frontend",
+    "input": [
+      "projects/monitor/PROJECT.md",
+      "projects/monitor/contracts/state-api.md",
+      "workspace/monitor-redesign-design.md",
+      "workspace/monitor-redesign-plan.md",
+      "dashboard/index.html",
+      "standards/frontend.md"
+    ],
+    "done_when": "npm --prefix projects/monitor/frontend test passes every test listed for T-001 in the plan, and index.html opened directly plays the labelled 60 second simulated job with no internet requests",
+    "depends_on": [],
+    "status": "blocked",
+    "retries": 0
+  },
+  {
+    "id": "T-002",
+    "owner": "reviewer",
+    "input": [
+      "handoffs/T-001-frontend.md",
+      "projects/monitor/frontend",
+      "projects/monitor/contracts/state-api.md",
+      "workspace/monitor-redesign-plan.md"
+    ],
+    "done_when": "reviews/T-001.md exists and python scripts/check_review.py reviews/T-001.md gives a result",
+    "depends_on": ["T-001"],
+    "status": "queued",
+    "retries": 0
+  },
+  {
+    "id": "T-005",
+    "owner": "frontend",
+    "input": [
+      "projects/monitor/PROJECT.md",
+      "projects/monitor/contracts/home-api.md",
+      "projects/monitor/contracts/state-api.md",
+      "workspace/monitor-home-design.md",
+      "workspace/monitor-redesign-plan.md",
+      "projects/monitor/frontend",
+      "standards/frontend.md"
+    ],
+    "done_when": "npm --prefix projects/monitor/frontend test passes every test listed for T-001 and T-005 in the plan, and index.html opened directly starts on Home with labelled sample data and no internet requests",
+    "depends_on": [],
+    "status": "blocked",
+    "retries": 0
+  },
+  {
+    "id": "T-006",
+    "owner": "reviewer",
+    "input": [
+      "handoffs/T-005-frontend.md",
+      "projects/monitor/frontend",
+      "projects/monitor/contracts/home-api.md",
+      "workspace/monitor-home-design.md",
+      "workspace/monitor-redesign-plan.md"
+    ],
+    "done_when": "reviews/T-005.md exists and python scripts/check_review.py reviews/T-005.md gives a result",
+    "depends_on": ["T-005"],
+    "status": "queued",
+    "retries": 0
+  },
+  {
+    "id": "T-003",
+    "owner": "backend",
+    "input": [
+      "projects/monitor/PROJECT.md",
+      "projects/monitor/contracts/state-api.md",
+      "projects/monitor/contracts/home-api.md",
+      "workspace/monitor-redesign-design.md",
+      "workspace/monitor-home-design.md",
+      "workspace/monitor-redesign-plan.md",
+      "dashboard/server.py",
+      "scripts/common.py",
+      "scripts/log_event.py",
+      "standards/backend.md"
+    ],
+    "done_when": "python -m pytest projects/monitor/backend passes every test listed for T-003 in the plan, including those added by the home screen",
+    "depends_on": ["T-002", "T-006"],
+    "status": "queued",
+    "retries": 0
+  },
+  {
+    "id": "T-004",
+    "owner": "reviewer",
+    "input": [
+      "handoffs/T-003-backend.md",
+      "projects/monitor/backend",
+      "projects/monitor/contracts/state-api.md",
+      "projects/monitor/contracts/home-api.md",
+      "workspace/monitor-redesign-plan.md"
+    ],
+    "done_when": "reviews/T-003.md exists and python scripts/check_review.py reviews/T-003.md gives a result",
+    "depends_on": ["T-003"],
+    "status": "queued",
+    "retries": 0
+  }
+]

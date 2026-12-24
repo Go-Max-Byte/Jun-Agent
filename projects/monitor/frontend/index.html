@@ -1,0 +1,1524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Nothing may be loaded from anywhere else. Only this computer's monitor server is asked for data. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'">
+<link rel="icon" href="data:,">
+<title>Agent monitor</title>
+<style>
+:root {
+  --bg: #17191e; --dot: #353943; --plate: #22262e; --card: #272d38; --line: #414957;
+  --ink: #eef1f5; --soft: #a9b2bf; --sky: #38bdf8; --coral: #ff7a66;
+  --run: #3ddc84; --wait: #ffb92e; --fault: #ff6a5c; --off: #6b7482;
+  --mono: Consolas, "Cascadia Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+body { background: var(--bg) radial-gradient(var(--dot) 1px, transparent 1.5px) 0 0 / 22px 22px; color: var(--ink);
+  font: 15px/1.4 "Segoe UI", system-ui, sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button, input[type=range] { min-height: 40px; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.btn { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 14px; }
+
+header { position: sticky; top: 0; z-index: 10; background: rgb(23 25 30 / .97); border-bottom: 1px solid var(--line); padding: 10px 20px; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+h1 { font-size: 22px; line-height: 1.2; }
+#link, #jobuse { color: var(--soft); }
+#jobuse { font: 13px var(--mono); }
+.stop { background: var(--fault); color: #1b0502; border: 0; border-radius: 8px; padding: 8px 18px; font-weight: 700; white-space: nowrap; }
+.stop.resume { background: var(--ink); color: var(--bg); }
+#demo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 2px dashed var(--wait); border-radius: 10px; padding: 4px 10px; }
+#demo strong { color: var(--wait); }
+#demo input { width: 180px; accent-color: var(--wait); }
+#dtime { font: 13px var(--mono); min-width: 9ch; }
+#needs { display: grid; gap: 6px; max-height: 24vh; overflow: auto; }
+#needs:not(:empty) { margin-top: 8px; }
+.need { background: #4a3a15; border-left: 8px solid var(--wait); border-radius: 4px; padding: 6px 12px; overflow-wrap: anywhere; }
+.need.fault { background: #4d2523; border-color: var(--fault); }
+
+main { padding: 14px 20px 48px; }
+.tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; color: var(--soft); }
+#scroller { overflow-x: auto; padding-bottom: 8px; }
+#canvas { position: relative; margin: 0 auto; }
+body.stale:not(.past) #canvas { opacity: .5; }
+
+/* ---- Home, navigation and past jobs ---- */
+.tabs { display: flex; gap: 4px; background: var(--plate); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+.tabs a { display: flex; align-items: center; min-height: 40px; padding: 0 16px; border: 1px solid transparent; border-radius: 8px; color: var(--soft); text-decoration: none; }
+.tabs a[aria-current] { background: var(--card); border-color: var(--sky); color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 5px; }
+#democtl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+a { color: var(--sky); }
+a.btn { display: inline-flex; align-items: center; min-height: 40px; color: var(--ink); text-decoration: none; }
+.homegrid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: start; margin-bottom: 18px; }
+.block h2.cap { font: 700 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--sky); }
+#newjob { border-color: #2c4474; }
+#running { border-color: #55406e; }
+#newjob > * + *, #running > * + *, #result > * + *, #pastbar > * + * { margin-top: 10px; }
+label { display: block; font: 12px var(--mono); color: var(--soft); margin-bottom: 4px; }
+input[type=text], input[type=search], select, textarea { font: inherit; color: var(--ink); background: #1d2027; border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 10px; min-height: 40px; max-width: 100%; }
+textarea { display: block; width: 100%; min-height: 110px; resize: vertical; }
+.row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+.primary { background: var(--sky); color: #06202e; border: 0; border-radius: 8px; padding: 8px 18px; font-weight: 700; }
+#drop { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding: 18px; background: rgb(56 189 248 / .05);
+  border: 2px dashed #3b6f8c; border-radius: 14px; }
+#drop.over { background: rgb(56 189 248 / .18); border-color: var(--sky); border-style: solid; }
+#drop .ico { width: 30px; height: 30px; color: var(--sky); }
+.note, #count { font-size: 13px; color: var(--soft); }
+.err { color: var(--fault); overflow-wrap: anywhere; }
+.err:empty { display: none; }
+.sample { border-left: 4px solid var(--wait); padding-left: 10px; font-size: 13px; }
+#files, #runlist, .paths { list-style: none; padding: 0; display: grid; gap: 6px; }
+#files li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 12px; align-items: center; background: #1d2027;
+  border: 1px solid var(--line); border-radius: 8px; padding: 4px 4px 4px 10px; }
+.cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#files .size { font: 12px var(--mono); color: var(--soft); }
+#files .state2 { grid-column: 1 / -1; font-size: 13px; }
+#runlist li, .paths li { overflow-wrap: anywhere; }
+.filters { margin-bottom: 8px; }
+#hist td, #hist th { white-space: nowrap; }
+#hist td:first-child a { display: block; max-width: 340px; min-height: 24px; }
+#pastbar { border: 2px dashed #6f6426; background: rgb(168 148 40 / .08); border-radius: 14px; padding: 12px 16px; margin-bottom: 12px; overflow-wrap: anywhere; }
+#pastbar h2 { font-size: 20px; }
+.pastmark { font: 700 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #d8c454; }
+#pastextra { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 18px; }
+#pastextra ul { list-style: none; padding: 0; display: grid; gap: 6px; }
+
+.panel { position: absolute; top: 0; border: 1px solid; border-radius: 22px; padding: 12px 24px; pointer-events: none; }
+.panel h2 { font: 700 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.panel p { color: var(--soft); font-size: 13px; }
+.panel.goal { border-color: #6f6426; background: rgb(168 148 40 / .08); }
+.panel.goal h2 { color: #d8c454; }
+.panel.work { border-color: #2c4474; background: rgb(52 100 200 / .09); }
+.panel.work h2 { color: #7fa9ff; }
+.panel.checks { border-color: #55406e; background: rgb(150 100 200 / .08); }
+.panel.checks h2 { color: #c4a0ee; }
+
+#links { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+#links .wire { fill: none; stroke: var(--sky); stroke-width: 3; }
+#links .flow { fill: none; stroke: #fff; stroke-width: 3; stroke-dasharray: 4 14; animation: flow .9s linear infinite; }
+#links rect { fill: #101217; stroke: var(--run); }
+#links text { fill: var(--run); font: 700 11px var(--mono); text-anchor: middle; }
+#links .retry rect { stroke: var(--wait); }
+#links .retry text { fill: var(--wait); }
+@keyframes flow { to { stroke-dashoffset: -18; } }
+body.stale #links .flow { display: none; }
+@media (prefers-reduced-motion: reduce) { #links .flow { display: none; } }
+
+svg.ic { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+.node { position: absolute; display: block; background: none; border: 0; padding: 0; text-align: left; --edge: var(--off); }
+.node span { display: block; }
+.node[data-state=working], .node[data-state=done] { --edge: var(--run); }
+.node[data-state=waiting], .node[data-state=retry] { --edge: var(--wait); }
+.node[data-state=failed], .node[data-state=blocked] { --edge: var(--fault); }
+.node .card { position: absolute; top: 10px; left: 0; width: 100%; height: 132px; display: flex; gap: 10px; align-items: center;
+  padding: 0 12px; background: var(--card); border: 1px solid var(--edge); border-radius: 16px; }
+.node[data-state=working] .card, .node[data-state=waiting] .card, .node[data-state=failed] .card, .node[data-state=blocked] .card { border-width: 2px; }
+.node[data-state=retry] .card { border-style: dashed; border-width: 2px; }
+.node.lead .card { border-left: 6px solid var(--coral); }
+.node:hover .card { background: #2e3542; }
+.node .card::before, .node .card::after { content: ""; position: absolute; top: 50%; width: 11px; height: 11px; margin-top: -6px;
+  border-radius: 50%; background: var(--bg); border: 2px solid var(--sky); }
+.node .card::before { left: -7px; }
+.node .card::after { right: -7px; }
+.node .ico { flex: 0 0 44px; height: 44px; padding: 9px; border-radius: 12px; background: #343d4d; color: #cfe0ff; }
+.node.lead .ico { background: #4a302e; color: #ffc3ba; }
+.node .info { flex: 1; min-width: 0; }
+.node .name, .node .meta, .node .state, .node .use { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node .name { font-weight: 700; font-size: 16px; line-height: 20px; }
+.node .meta { font: 12px/16px var(--mono); color: var(--soft); }
+.node .act { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+  font-size: 13px; line-height: 17px; height: 34px; }
+.node .state { font-weight: 700; font-size: 13px; line-height: 17px; color: var(--edge); }
+.node[data-state=queued] .state { color: var(--soft); }
+.node .use { font: 12px/17px var(--mono); color: var(--soft); }
+.node .time { position: absolute; top: 0; left: -6px; z-index: 1; background: #0e1014; border: 1px solid var(--line); border-radius: 6px;
+  padding: 0 6px; font: 12px/19px var(--mono); }
+.node .tick { position: absolute; top: 0; right: -6px; z-index: 1; width: 24px; height: 24px; border-radius: 50%; background: var(--edge);
+  color: #0d0f12; font: 700 14px/24px "Segoe UI Symbol", sans-serif; text-align: center; }
+.node .after { display: none; }
+.node .res { position: absolute; top: 142px; left: 12px; right: 12px; display: flex; }
+.node .r { width: 25%; min-width: 0; text-align: center; position: relative; padding-top: 22px; }
+.node .r::before { content: ""; position: absolute; top: 4px; left: 50%; height: 18px; border-left: 1px dashed var(--off); }
+.node .r::after { content: ""; position: absolute; top: -4px; left: 50%; width: 8px; height: 8px; margin-left: -4px; background: var(--wait); transform: rotate(45deg); }
+.node .circ { width: 40px; height: 40px; margin: 0 auto; padding: 9px; border-radius: 50%; background: #10131a; border: 1px solid var(--line); }
+.node .rl, .node .rc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+.node .rl { font-weight: 700; font-size: 12px; line-height: 16px; margin-top: 2px; }
+.node .rc { font-size: 11px; line-height: 14px; color: var(--soft); }
+.node .more { position: absolute; top: 238px; right: 12px; font: 12px/16px var(--mono); color: var(--soft); }
+.k-model { color: #c4a0ee; } .k-read { color: #7fc4ff; } .k-write { color: #3ddc84; } .k-command { color: #ffb92e; }
+.k-search { color: #6fe0d6; } .k-web { color: #8fb0ff; } .k-skill { color: #ff9ec4; }
+
+.goalnode { position: absolute; width: 80px; text-align: center; }
+.goalnode .sq { width: 66px; height: 66px; margin: 0 auto 4px; padding: 14px; border-radius: 16px; background: var(--card);
+  border: 1px solid #d8c454; color: #d8c454; }
+.goalnode b { display: block; }
+.goalnode small { display: block; font: 11px/1.3 var(--mono); color: var(--soft); }
+
+#hint { margin: 10px 0; color: var(--soft); }
+#idle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; color: var(--soft); }
+#idle button { background: var(--plate); border: 1px solid var(--line); border-radius: 20px; padding: 4px 14px; }
+
+.below { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+.block { background: var(--plate); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; min-width: 0; }
+.block h2 { font-size: 17px; margin-bottom: 8px; }
+.scroll { overflow: auto; max-height: 420px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 7px 12px 7px 0; border-top: 1px solid var(--line); }
+th { border: 0; font-weight: 400; color: var(--soft); }
+#tasks td:nth-child(3) { overflow-wrap: anywhere; }
+#tasks td:nth-child(-n+2), #tasks td:nth-child(4), #dbody td { white-space: nowrap; }
+.link { background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; text-align: left; overflow-wrap: anywhere; }
+.feed { list-style: none; padding: 0; font-size: 14px; }
+.feed li { display: grid; grid-template-columns: 68px 1fr; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.feed time { color: var(--soft); font-variant-numeric: tabular-nums; }
+.feed .bad { color: var(--fault); }
+.empty { color: var(--soft); }
+
+/* A side panel, not a modal window, so Stop and approvals stay usable. */
+#detail { position: fixed; right: 0; bottom: 0; z-index: 9; width: min(560px, 100vw); overflow: auto; background: #1d2027;
+  border-left: 1px solid var(--line); padding: 18px 20px; }
+.dhead { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 12px; }
+.dhead h2 { font-size: 20px; overflow-wrap: anywhere; }
+#dbody { overflow-wrap: anywhere; }
+#dbody > * + * { margin-top: 10px; }
+#dbody h3 { font-size: 15px; margin-top: 20px; }
+#dbody ul:not(.feed) { list-style: none; padding: 0; display: grid; gap: 6px; }
+pre { background: var(--plate); padding: 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--mono); }
+
+/* Narrow screens: the same nodes as a vertical list. */
+@media (max-width: 900px) {
+  header, main { padding-left: 12px; padding-right: 12px; }
+  header { position: static; }
+  #zoom { display: none; }
+  #canvas { display: flex; flex-direction: column; gap: 10px; width: auto !important; height: auto !important; zoom: 1 !important; }
+  #links, .goalnode { display: none; }
+  .panel { position: static; width: auto !important; height: auto !important; border-radius: 12px; padding: 8px 14px; margin-top: 8px; }
+  .node { position: relative; left: auto !important; top: auto !important; width: 100% !important; height: auto !important; padding-top: 10px; }
+  .node .card { position: relative; top: 0; height: auto; min-height: 132px; }
+  .node .after { display: block; font: 12px var(--mono); color: var(--soft); padding: 4px 12px 0; }
+  .node .res { position: static; flex-wrap: wrap; padding: 0 12px; }
+  .node .more { position: static; text-align: right; padding: 0 12px; }
+  .below, .homegrid, #pastextra { grid-template-columns: minmax(0, 1fr); }
+  /* The header scrolls away on a phone, so Stop stays in the corner. */
+  #stop { position: fixed; right: 12px; bottom: 12px; z-index: 11; }
+  main, #detail { padding-bottom: 80px; }
+}
+</style>
+</head>
+<body>
+<header id="top">
+  <div class="bar">
+    <div><h1 id="headline" aria-live="polite">Connecting</h1><p id="link">Asking the monitor for the current state.</p></div>
+    <nav class="tabs" aria-label="Screens"><a id="navhome" href="#home">Home</a><a id="navlive" href="#live">Live job</a></nav>
+    <div id="demo" hidden>
+      <strong>Dry run: sample data</strong>
+      <span id="democtl" hidden>
+        <button class="btn" id="play" type="button">Pause</button>
+        <button class="btn" id="restart" type="button">Restart</button>
+        <input id="slider" type="range" min="0" max="60" step="1" value="0" aria-label="Time in the simulated job, seconds">
+        <span id="dtime">0 s of 60 s</span>
+      </span>
+    </div>
+    <span id="jobuse"></span>
+    <button class="stop" id="stop" type="button" disabled>Stop all agents</button>
+  </div>
+  <div id="needs" aria-live="polite"></div>
+</header>
+<main>
+<div id="home">
+  <div class="homegrid">
+    <section class="block" id="newjob">
+      <h2 class="cap">New job</h2>
+      <div class="row">
+        <div><label for="project">Project</label><select id="project"></select></div>
+        <button class="btn" id="newproject" type="button">+ New</button>
+      </div>
+      <div id="projectform" hidden>
+        <div class="row">
+          <div><label for="pname">New project name: letters, digits and dashes</label><input id="pname" type="text" maxlength="40" autocomplete="off"></div>
+          <button class="btn" id="padd" type="button">Add project</button>
+          <button class="btn" id="pcancel" type="button">Cancel</button>
+        </div>
+      </div>
+      <p class="err" id="perror" role="alert"></p>
+      <button id="drop" type="button"><span class="ico" id="dropicon"></span><b>Drop files here, or select to choose</b>
+        <span class="note">pdf, images, text, STEP and code files. At most 50 MB each.</span></button>
+      <input id="picker" type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.csv,.txt,.md,.json,.xml,.step,.stp,.cs,.xaml,.py,.js,.ts,.html,.css,.sql,.st,.scl,.src,.dat,.ls,.script">
+      <p class="note">Files the agents read are sent to Claude, so your company rules apply. Add only what you are allowed to share.</p>
+      <p class="err" id="filemsg" role="alert"></p>
+      <ul id="files" aria-label="Chosen files"></ul>
+      <div>
+        <label for="instruction">Instruction: what should the team do?</label>
+        <textarea id="instruction" maxlength="20000"></textarea>
+        <p id="count">0 of 20,000 characters</p>
+      </div>
+      <p class="sample" id="savenote" hidden>Dry run: nothing is saved or uploaded when you press Save. The paths and command shown afterwards are examples.</p>
+      <p class="note" id="formnote" role="status"></p>
+      <button class="primary" id="save" type="button" disabled>Save and get the command</button>
+      <p class="err" id="formmsg" role="alert"></p>
+      <div id="result" hidden>
+        <h3 id="resulttitle"></h3>
+        <ul class="paths" id="savedpaths"></ul>
+        <p id="pastehint"></p>
+        <pre id="command" tabindex="0"></pre>
+        <div class="row"><button class="btn" id="copy" type="button">Copy</button><span class="note" id="copymsg" role="status"></span></div>
+      </div>
+    </section>
+    <section class="block" id="running">
+      <h2 class="cap">Running now</h2>
+      <p id="runtitle">Asking the monitor</p>
+      <ul id="runlist"></ul>
+      <p class="note" id="runuse"></p>
+      <a class="btn" href="#live">Open live job</a>
+    </section>
+  </div>
+  <section class="block">
+    <h2 class="cap">History</h2>
+    <div class="row filters">
+      <div><label for="search">Search name or project</label><input id="search" type="search" autocomplete="off"></div>
+      <div><label for="fproject">Project</label><select id="fproject"></select></div>
+      <div><label for="fresult">Result</label><select id="fresult"><option value="">All results</option><option value="running">Running</option><option value="done">Done</option><option value="blocked">Blocked</option><option value="stopped">Stopped</option></select></div>
+    </div>
+    <p class="note" id="histnote" role="status">Loading history</p>
+    <div class="scroll" id="hist" tabindex="0" aria-label="Job history"></div>
+  </section>
+</div>
+
+<div id="job" hidden>
+  <div id="pastbar" hidden></div>
+  <div id="jobbody">
+  <div class="tools"><span>Select a node to see its files, tools and tokens.</span><button class="btn" id="zoom" type="button">Actual size</button></div>
+  <div id="scroller"><div id="canvas"></div></div>
+  <p id="hint" hidden></p>
+  <div id="idle"></div>
+  <div class="below">
+    <section class="block"><h2>Tasks</h2><div class="scroll" id="tasks" tabindex="0" aria-label="Tasks"><p class="empty">Loading</p></div></section>
+    <section class="block"><h2>Activity</h2><div class="scroll" id="feed" tabindex="0" aria-label="Activity"><p class="empty">Loading</p></div></section>
+  </div>
+  <div id="pastextra" hidden></div>
+  </div>
+</div>
+</main>
+<aside id="detail" role="dialog" aria-labelledby="dtitle" hidden>
+  <div class="dhead"><h2 id="dtitle"></h2><button class="btn" id="dclose" type="button">Close</button></div>
+  <div id="dbody"></div>
+</aside>
+
+<script id="logic">
+// Pure functions only: nothing here touches the page, so Node can test it.
+const NODE_W = 320, NODE_H = 258, GAP_X = 96, GAP_Y = 28, PAD = 24, TOP = 72;
+
+// Tasks become nodes in columns (one right of the last dependency). Reviews get their own
+// area on the right, unless some work waits for a review; then all share one set of columns.
+function layout(tasks) {
+  const byId = new Map();
+  for (const t of tasks || []) if (t && !byId.has(t.id)) byId.set(t.id, t);
+  const list = [...byId.values()];
+  const deps = t => (Array.isArray(t.depends_on) ? t.depends_on : []).filter(d => d !== t.id && byId.has(d));
+  const isReview = t => t.kind === 'review' || t.owner === 'reviewer';
+
+  function depths(members) {
+    const inside = new Set(members.map(t => t.id)), done = new Map(), visiting = new Set();
+    const depth = id => {
+      if (done.has(id)) return done.get(id);
+      visiting.add(id);
+      let d = 0;
+      for (const p of deps(byId.get(id))) if (inside.has(p) && !visiting.has(p)) d = Math.max(d, depth(p) + 1);
+      visiting.delete(id);
+      done.set(id, d);
+      return d;
+    };
+    for (const t of members) depth(t.id);
+    return done;
+  }
+
+  const split = !list.some(t => !isReview(t) && deps(t).some(d => isReview(byId.get(d))));
+  const column = new Map();
+  let workColumns = 0, checkColumns = 0;
+  if (split) {
+    for (const [id, d] of depths(list.filter(t => !isReview(t)))) { column.set(id, d); workColumns = Math.max(workColumns, d + 1); }
+    for (const [id, d] of depths(list.filter(isReview))) { column.set(id, workColumns + d); checkColumns = Math.max(checkColumns, d + 1); }
+  } else {
+    for (const [id, d] of depths(list)) { column.set(id, d); workColumns = Math.max(workColumns, d + 1); }
+  }
+
+  // A node takes the row of its first dependency when that place is free.
+  const row = new Map(), used = new Map();
+  const depColumn = t => Math.max(-1, ...deps(t).map(d => column.get(d)));
+  const order = list.map((t, i) => [t, i]).sort((a, b) =>
+    column.get(a[0].id) - column.get(b[0].id) || depColumn(b[0]) - depColumn(a[0]) || a[1] - b[1]);
+  for (const [t] of order) {
+    const c = column.get(t.id);
+    if (!used.has(c)) used.set(c, new Set());
+    const taken = used.get(c), first = deps(t).find(d => row.has(d));
+    let r = first === undefined ? 0 : row.get(first);
+    while (taken.has(r)) r++;
+    taken.add(r);
+    row.set(t.id, r);
+  }
+
+  const nodes = list.map(t => ({ id: t.id, x: PAD + column.get(t.id) * (NODE_W + GAP_X), y: TOP + row.get(t.id) * (NODE_H + GAP_Y), w: NODE_W, h: NODE_H }));
+  const links = [];
+  for (const t of list) for (const d of new Set(deps(t))) links.push({ from: d, to: t.id, gate: byId.get(d).gate || 'pending' });
+  const panelWidth = n => n * (NODE_W + GAP_X) - GAP_X + 2 * PAD;
+  const panels = [];
+  if (workColumns) panels.push({ key: 'work', x: 0, w: panelWidth(workColumns), mixed: !split && list.some(isReview) });
+  if (checkColumns) panels.push({ key: 'checks', x: workColumns * (NODE_W + GAP_X), w: panelWidth(checkColumns) });
+  return {
+    nodes, links, panels,
+    width: nodes.length ? Math.max(...nodes.map(n => n.x + n.w)) + PAD : 0,
+    height: nodes.length ? Math.max(...nodes.map(n => n.y + n.h)) + PAD : 0,
+  };
+}
+
+function fmtTokens(n) {
+  if (n < 1000) return String(n);
+  if (n < 999950) return (n / 1000).toFixed(1) + 'k';
+  return (n / 1000000).toFixed(1) + 'M';
+}
+
+function fmtCost(usage) {
+  if (!usage || usage.available === false) return 'usage not available';
+  if (usage.cost === null || usage.cost === undefined) return 'no price';
+  return 'est. $' + Number(usage.cost).toFixed(2);
+}
+
+/* ---- The simulated job. Everything below is made-up sample data. ---- */
+const DEMO_END = 60;
+const SAMPLE_PRICES = { // US dollars per million tokens. Sample values, not real prices.
+  Opus: { input: 5, output: 25, cache_write: 6, cache_read: 0.5 },
+  Sonnet: { input: 3, output: 15, cache_write: 4, cache_read: 0.3 },
+};
+const SAMPLE_RATE = { input: 120, output: 220, cache_write: 1500, cache_read: 15000 }; // tokens per working second
+const P = 'projects/conveyor/';
+
+// Each step is [second, state, what it is doing, [[resource kind, label]], queue status if not the usual one]
+const DEMO_LEAD = { model: 'Opus', steps: [
+  [0, 'working', 'Reading the project goal', [['read', P + 'PROJECT.md']]],
+  [1, 'working', 'Reading the last brief', [['read', 'workspace/brief.md']]],
+  [2, 'working', 'Writing the task queue', [['write', 'tasks/queue.json']]],
+  [3, 'working', 'Checking the task queue', [['command', 'python scripts/check_queue.py']]],
+  [4, 'working', 'Handing out T-001 and T-002', []],
+  [16, 'working', 'Checking the IO list handoff', [['command', 'python scripts/check_handoff.py handoffs/T-001-electrical.md']]],
+  [22, 'working', 'Handing out T-003 and T-004', []],
+  [34, 'working', 'Sending T-003 back to Back end', [['read', 'reviews/T-003.md']]],
+  [46, 'working', 'Handing out T-008', []],
+  [52, 'working', 'Writing the brief', [['write', 'workspace/brief.md']]],
+  [53, 'working', 'Writing an approval request', [['write', 'approvals/pending.md']]],
+  [55, 'done', 'Asked you to approve T-001', []],
+] };
+
+const DEMO_TASKS = [
+  { id: 'T-001', owner: 'electrical', model: 'Sonnet', depends_on: [], input: [P + 'PROJECT.md', P + 'contracts/io-list.md'],
+    done_when: 'Every sensor and actuator has a tag name, an address and a part number', result: P + 'electrical/io-list.csv', steps: [
+    [4, 'working', 'Reading the IO contract', [['read', P + 'contracts/io-list.md']]],
+    [7, 'working', 'Looking up the photo-eye supply current', [['web', 'sample vendor photo-eye datasheet']]],
+    [10, 'working', 'Writing the IO list with tag names and addresses', [['write', P + 'electrical/io-list.csv']]],
+    [14, 'working', 'Sizing the 24 V DC supply', [['write', P + 'electrical/bom.csv']]],
+    [16, 'done', 'Handed off: 14 IO points, 24 V DC supply 5 A', []],
+  ] },
+  { id: 'T-002', owner: 'mechanical', model: 'Sonnet', depends_on: [], input: [P + 'PROJECT.md'],
+    done_when: 'Bracket holds the photo-eye with deflection under 0.2 mm, shown by calculation', result: P + 'mechanical/bracket.md', steps: [
+    [4, 'working', 'Reading the mounting dimensions', [['read', P + 'contracts/mounting.md']]],
+    [8, 'working', 'Writing the load calculation script', [['write', P + 'mechanical/bracket_load.py']]],
+    [10, 'waiting', 'Waiting for permission to run bracket_load.py', [['command', 'python ' + P + 'mechanical/bracket_load.py']]],
+    [14, 'working', 'Writing the bracket concept', [['write', P + 'mechanical/bracket.md']]],
+    [17, 'done', 'Handed off: deflection 0.08 mm at 5 N', []],
+  ] },
+  { id: 'T-003', owner: 'backend', model: 'Sonnet', depends_on: ['T-001'], input: [P + 'contracts/tags.md', P + 'electrical/io-list.csv'],
+    done_when: 'Tag service reads every tag in the IO list and reports a lost PLC connection; tests pass', result: P + 'backend/TagService.cs', steps: [
+    [22, 'working', 'Reading the IO list', [['read', P + 'electrical/io-list.csv']]],
+    [25, 'working', 'Writing the PLC tag service', [['write', P + 'backend/TagService.cs']]],
+    [28, 'working', 'Running the tests', [['command', 'dotnet test ' + P + 'backend']]],
+    [30, 'done', 'Handed off: 9 tests passed', []],
+    [34, 'retry', 'Review failed: no time limit on a PLC read', []],
+    [36, 'working', 'Reading the review', [['read', 'reviews/T-003.md']], 'retry'],
+    [38, 'working', 'Adding a 2 s time limit to PLC reads', [['write', P + 'backend/TagService.cs']], 'retry'],
+    [42, 'working', 'Running the tests again', [['command', 'dotnet test ' + P + 'backend']], 'retry'],
+    [44, 'done', 'Handed off: 11 tests passed', []],
+  ] },
+  { id: 'T-004', owner: 'instructions', model: 'Sonnet', depends_on: ['T-001', 'T-002'], input: [P + 'electrical/io-list.csv', P + 'mechanical/bracket.md'],
+    done_when: 'An operator can follow the start-up steps in order, each with an expected result', result: P + 'instructions/startup.md', steps: [
+    [22, 'working', 'Reading the IO list and bracket concept', [['read', P + 'electrical/io-list.csv'], ['read', P + 'mechanical/bracket.md']]],
+    [26, 'working', 'Using the work instruction skill', [['skill', 'work-instruction']]],
+    [29, 'working', 'Writing the start-up instruction', [['write', P + 'instructions/startup.md']]],
+    [34, 'failed', 'The run ended with an error: service overloaded', []],
+    [40, 'working', 'Continuing the start-up instruction', [['search', 'guard door']]],
+    [43, 'working', 'Adding expected results to each step', [['write', P + 'instructions/startup.md']]],
+    [46, 'done', 'Handed off: 12 steps', []],
+  ] },
+  { id: 'T-005', owner: 'reviewer', model: 'Opus', depends_on: ['T-001'], input: [P + 'electrical/io-list.csv'],
+    done_when: 'Score and reasons written to reviews/T-001.md', result: 'reviews/T-001.md', steps: [
+    [17, 'working', 'Checking the IO list against the contract', [['read', P + 'electrical/io-list.csv']]],
+    [20, 'working', 'Writing the score', [['write', 'reviews/T-001.md']]],
+    [22, 'done', 'Passed with 91/100', []],
+  ] },
+  { id: 'T-006', owner: 'reviewer', model: 'Opus', depends_on: ['T-002'], input: [P + 'mechanical/bracket.md'],
+    done_when: 'Score and reasons written to reviews/T-002.md', result: 'reviews/T-002.md', steps: [
+    [17, 'working', 'Checking the bracket calculation', [['read', P + 'mechanical/bracket.md']]],
+    [20, 'working', 'Writing the score', [['write', 'reviews/T-002.md']]],
+    [22, 'done', 'Passed with 88/100', []],
+  ] },
+  { id: 'T-007', owner: 'reviewer', model: 'Opus', depends_on: ['T-003'], input: [P + 'backend/TagService.cs'],
+    done_when: 'Score and reasons written to reviews/T-003.md', result: 'reviews/T-003.md', steps: [
+    [30, 'working', 'Reading the tag service', [['read', P + 'backend/TagService.cs']]],
+    [32, 'working', 'Writing the reasons for a retry', [['write', 'reviews/T-003.md']]],
+    [34, 'done', 'Failed T-003 with 68/100', []],
+    [45, 'working', 'Checking the fix', [['read', P + 'backend/TagService.cs']]],
+    [48, 'working', 'Running the tests', [['command', 'dotnet test ' + P + 'backend']]],
+    [50, 'done', 'Passed with 90/100', []],
+  ] },
+  { id: 'T-008', owner: 'reviewer', model: 'Opus', depends_on: ['T-004'], input: [P + 'instructions/startup.md'],
+    done_when: 'Score and reasons written to reviews/T-004.md', result: 'reviews/T-004.md', steps: [
+    [46, 'working', 'Checking the start-up steps', [['read', P + 'instructions/startup.md']]],
+    [50, 'working', 'Looking for who may reset the guard door', [['search', 'reset']]],
+    [52, 'blocked', 'PROJECT.md does not say who may reset the guard door', []],
+  ] },
+];
+
+// The made-up tokens and cost of one model working for some whole seconds.
+function demoPart(model, worked) {
+  const price = SAMPLE_PRICES[model], part = { cost: 0 };
+  for (const k of Object.keys(SAMPLE_RATE)) { part[k] = SAMPLE_RATE[k] * worked; part.cost += part[k] * price[k] / 1000000; }
+  return part;
+}
+function demoUsage(parts) {
+  const u = { available: true, input: 0, output: 0, cache_write: 0, cache_read: 0, total: 0, cost: 0 };
+  for (const p of parts) {
+    for (const k of Object.keys(SAMPLE_RATE)) u[k] += p[k];
+    u.cost += p.cost;
+  }
+  u.total = u.input + u.output + u.cache_write + u.cache_read;
+  return u;
+}
+
+function demoState(seconds) {
+  const s = Math.floor(Math.min(DEMO_END, Math.max(0, Number(seconds) || 0)));
+  const iso = t => new Date(Date.UTC(2026, 11, 24, 9, 0, 0) + t * 1000).toISOString().slice(0, 19) + '+08:00';
+  const live = state => state === 'working' || state === 'waiting';
+  const feed = [];
+
+  function play(actor, agent, task) {
+    let state = 'queued', action = null, since = null, at = null, status = 'queued', worked = 0, from = null;
+    const uses = [];
+    const use = (kind, label, t) => {
+      const old = uses.findIndex(u => u.kind === kind && u.label === label);
+      if (old >= 0) uses.splice(old, 1);
+      uses.unshift({ kind, label, at: iso(t) });
+    };
+    for (const [t, next, text, used, override] of actor.steps) {
+      if (t > s) break;
+      if (state === 'working') worked += t - from;
+      const starting = live(next) && !live(state);
+      if (starting) { since = iso(t); use('model', actor.model, t); feed.push({ t: iso(t), ev: 'agent_start', agent, text: task || '' }); }
+      for (const [kind, label] of used) use(kind, label, t);
+      const ev = next === 'working' ? 'tool' : next === 'waiting' ? 'waiting' : next === 'failed' ? 'error' : next === 'blocked' ? 'blocked' : 'agent_done';
+      feed.push({ t: iso(t), ev, agent, text });
+      state = next; action = text; at = iso(t); from = t;
+      status = override || (live(next) || next === 'failed' ? 'in_progress' : next);
+    }
+    if (state === 'working') worked += s - from;
+    return { state, action, since, at, uses, usage: demoUsage([demoPart(actor.model, worked)]), status };
+  }
+
+  const leadRun = play(DEMO_LEAD, 'lead', null);
+  const lead = { state: leadRun.state, action: leadRun.action, since: leadRun.since, at: leadRun.at, uses: leadRun.uses, usage: leadRun.usage };
+  const columns = {};
+  const tasks = DEMO_TASKS.map(d => {
+    const run = play(d, d.owner, d.id);
+    columns[d.id] = d.depends_on.length ? 1 + Math.max(...d.depends_on.map(x => columns[x])) : 0;
+    const retries = d.id === 'T-003' && s >= 34 ? 1 : 0;
+    const handed = d.steps.some(step => step[1] === 'done' && step[0] <= s);
+    return {
+      id: d.id, owner: d.owner, input: d.input, done_when: d.done_when, depends_on: d.depends_on, status: run.status, retries,
+      files: handed ? [d.result] : [], kind: d.owner === 'reviewer' ? 'review' : 'work', column: columns[d.id], state: run.state,
+      gate: run.status === 'retry' ? 'retry' : run.status === 'done' ? 'pass' : 'pending',
+      action: run.action, since: run.since, at: run.at, uses: run.uses, usage: run.usage,
+    };
+  });
+
+  const agents = {};
+  for (const id of ['lead', 'frontend', 'backend', 'database', 'robotics', 'electrical', 'mechanical', 'instructions', 'researcher', 'reviewer']) {
+    const mine = id === 'lead' ? [{ ...lead, id: null }] : tasks.filter(t => t.owner === id);
+    const running = mine.filter(t => live(t.state));
+    const pick = running.find(t => t.state === 'waiting') || running[0];
+    const failed = mine.find(t => t.state === 'failed');
+    const ended = mine.filter(t => t.at && !live(t.state)).sort((a, b) => b.at.localeCompare(a.at))[0];
+    agents[id] = {
+      state: pick ? pick.state : failed ? 'failed' : 'idle', runs: running.length,
+      task: pick ? pick.id : null, action: pick ? pick.action : null, since: pick ? pick.since : null, at: pick ? pick.at : null,
+      last: ended ? { at: ended.at, text: ended.action, task: ended.id, failed: ended.state === 'failed' } : null,
+    };
+  }
+
+  const needs = [];
+  if (agents.mechanical.state === 'waiting') needs.push({ kind: 'permission', agent: 'mechanical', text: 'Run python ' + P + 'mechanical/bracket_load.py' });
+  if (s >= 53) needs.push({ kind: 'approval', id: 'T-001', text: 'send email: IO list to the panel builder (sample)' });
+  if (s >= 52) needs.push({ kind: 'blocked', id: 'T-008', agent: 'reviewer', text: 'Who may reset the guard door? PROJECT.md does not say' });
+
+  feed.sort((a, b) => b.t.localeCompare(a.t));
+  return {
+    now: iso(s), stopped: false, started: true, problem: null, needs, feed, agents, tasks, lead,
+    job: { usage: demoUsage([lead.usage, ...tasks.map(t => t.usage)]) },
+  };
+}
+
+/* ---- Sample history. Also made up. ---- */
+// Task: [owner, depends on (positions in this list), state, retries, result file or null, what it did last]
+const DEMO_PAST = [
+  { id: '20261223-142000', project: 'hmi', name: 'Alarm screen', start: '2026-12-23T14:20:00', minutes: 31, result: 'blocked',
+    instruction: 'Alarm screen\nShow active alarms with what happened and what to do.',
+    brief: 'Done\n- Alarm list view drafted.\nBlocked\n- Alarm texts for the guard door are missing.\nNeeds your decision\n- Who writes the alarm texts?',
+    approvals: [],
+    tasks: [['frontend', [], 'done', 0, 'projects/hmi/frontend/AlarmView.xaml', 'Handed off: alarm list view'],
+      ['reviewer', [0], 'done', 0, 'reviews/T-001.md', 'Passed with 90/100'],
+      ['instructions', [0], 'blocked', 0, null, 'The alarm texts for the guard door are not given'],
+      ['reviewer', [2], 'queued', 0, null, null]] },
+  { id: '20261222-091500', project: 'conveyor', name: 'Motor cable and fuse sizing', start: '2026-12-22T09:15:00', minutes: 18, result: 'done',
+    instruction: 'Motor cable and fuse sizing\nUse the motor data sheet in inputs.',
+    brief: 'Done\n- Draft cable and fuse calculation. A qualified person has to approve it.\nBlocked\n- Nothing.\nNeeds your decision\n- Nothing.',
+    approvals: [{ at: '2026-12-22T09:31:00+08:00', id: 'T-001', verdict: 'APPROVED', action: 'send email: sizing draft (sample)' },
+      { at: '2026-12-22T09:32:00+08:00', id: 'T-001', verdict: 'USED', action: 'send email: sizing draft (sample)' }],
+    tasks: [['electrical', [], 'done', 0, 'projects/conveyor/electrical/sizing.md', 'Handed off: draft sizing'],
+      ['reviewer', [0], 'done', 0, 'reviews/T-001.md', 'Passed with 93/100']] },
+  { id: '20261219-164000', project: 'palletiser', name: 'Pick and place program for two box sizes, with a safe approach height and a spare pattern', start: '2026-12-19T16:40:00', minutes: 12, result: 'stopped',
+    instruction: 'Pick and place program for two box sizes, with a safe approach height and a spare pattern',
+    brief: null,
+    approvals: [{ at: '2026-12-19T16:49:00+08:00', id: 'T-001', verdict: 'REJECTED', action: 'download to robot (sample)' }],
+    tasks: [['robotics', [], 'failed', 0, null, 'The run ended when the job was stopped'],
+      ['reviewer', [0], 'queued', 0, null, null]] },
+  { id: '20261217-100500', project: 'hmi', name: 'Recipe database schema', start: '2026-12-17T10:05:00', minutes: 44, result: 'done',
+    instruction: 'Recipe database schema\nOne recipe has many steps.',
+    brief: 'Done\n- Schema and migration drafted, service reads recipes.\nBlocked\n- Nothing.\nNeeds your decision\n- Nothing.',
+    approvals: [],
+    tasks: [['database', [], 'done', 1, 'projects/hmi/database/001_recipes.sql', 'Handed off: 2 tables'],
+      ['backend', [0], 'done', 0, 'projects/hmi/backend/RecipeService.cs', 'Handed off: 7 tests passed'],
+      ['reviewer', [0], 'done', 0, 'reviews/T-001.md', 'Passed with 87/100'],
+      ['reviewer', [1], 'done', 0, 'reviews/T-002.md', 'Passed with 92/100']] },
+  { id: '20261215-083000', project: null, name: 'Compare two photo-eye datasheets', start: '2026-12-15T08:30:00', minutes: 7, result: 'done',
+    instruction: null, brief: null, approvals: [],
+    tasks: [['researcher', [], 'done', 0, 'workspace/photo-eye-compare.md', 'Handed off: comparison table']] },
+];
+
+// The job shown as running is the simulated job at this second.
+const DEMO_RUNNING = { id: '20261224-090000', second: 20 };
+
+function demoPastJob(p) {
+  const at = sec => new Date(Date.parse(p.start + 'Z') + sec * 1000).toISOString().slice(0, 19) + '+08:00';
+  const started = at(0), ended = at(p.minutes * 60), each = Math.floor(p.minutes * 60 / (p.tasks.length + 1));
+  const ids = p.tasks.map((t, i) => 'T-00' + (i + 1)), columns = [], feed = [];
+  const tasks = p.tasks.map(([owner, deps, state, retries, file, action], i) => {
+    const ran = state !== 'queued', from = ran ? at(each * i) : null, to = ran ? at(each * (i + 1)) : null;
+    const model = owner === 'reviewer' ? 'Opus' : 'Sonnet';
+    const uses = !ran ? [] : [...(file ? [{ kind: 'write', label: file, at: to }] : []), { kind: 'model', label: model, at: from }];
+    if (ran) feed.push({ t: from, ev: 'agent_start', agent: owner, text: ids[i] },
+      { t: to, ev: state === 'blocked' ? 'blocked' : state === 'failed' ? 'error' : 'agent_done', agent: owner, text: action });
+    columns.push(deps.length ? 1 + Math.max(...deps.map(d => columns[d])) : 0);
+    return {
+      id: ids[i], owner, input: ['projects/' + (p.project || 'sample') + '/PROJECT.md'], done_when: 'Sample check for ' + ids[i],
+      depends_on: deps.map(d => ids[d]), status: state === 'failed' ? 'in_progress' : state, retries, files: file ? [file] : [],
+      kind: owner === 'reviewer' ? 'review' : 'work', column: columns[i], state, gate: state === 'done' ? 'pass' : 'pending',
+      action, since: from, at: to, uses, usage: demoUsage([demoPart(model, ran ? Math.floor(each / 4) : 0)]),
+    };
+  });
+  const lead = { state: 'done', action: 'Wrote the last update of this job', since: started, at: ended,
+    uses: [{ kind: 'model', label: 'Opus', at: started }], usage: demoUsage([demoPart('Opus', p.minutes * 4)]) };
+  feed.push({ t: started, ev: 'agent_start', agent: 'lead', text: '' }, { t: ended, ev: 'agent_done', agent: 'lead', text: lead.action });
+  feed.sort((a, b) => b.t.localeCompare(a.t));
+  const agents = {};
+  for (const id of ['lead', 'frontend', 'backend', 'database', 'robotics', 'electrical', 'mechanical', 'instructions', 'researcher', 'reviewer']) {
+    agents[id] = { state: 'idle', runs: 0, task: null, action: null, since: null, at: null, last: null };
+  }
+  const usage = demoUsage([lead.usage, ...tasks.map(t => t.usage)]);
+  return {
+    id: p.id, project: p.project, name: p.name, started, ended, tasks: tasks.length,
+    retries: tasks.reduce((n, t) => n + t.retries, 0), result: p.result, usage,
+    instruction: p.instruction,
+    state: { now: ended, stopped: false, started: true, problem: null, needs: [], feed, agents, tasks, lead, job: { usage } },
+    files: tasks.flatMap(t => t.files), approvals: p.approvals.map(a => ({ ...a })), brief: p.brief,
+  };
+}
+
+function demoRunningJob() {
+  const state = demoState(DEMO_RUNNING.second);
+  state.needs = [];
+  return {
+    id: DEMO_RUNNING.id, project: 'conveyor', name: 'IO list and start-up guide', started: demoState(0).now, ended: null,
+    tasks: state.tasks.length, retries: state.tasks.reduce((n, t) => n + t.retries, 0), result: 'running', usage: state.job.usage,
+    instruction: 'IO list and start-up guide\nUse the mounting and IO contracts.',
+    state, files: state.tasks.flatMap(t => t.files), approvals: [], brief: null,
+  };
+}
+
+function demoJob(id) {
+  if (id === DEMO_RUNNING.id) return demoRunningJob();
+  const p = DEMO_PAST.find(x => x.id === id);
+  return p ? demoPastJob(p) : null;
+}
+
+function demoHome() {
+  const summary = ({ instruction, state, files, approvals, brief, ...rest }) => rest;
+  return { now: demoState(DEMO_RUNNING.second).now, projects: ['conveyor', 'hmi', 'palletiser'],
+    jobs: [demoRunningJob(), ...DEMO_PAST.map(demoPastJob)].map(summary) };
+}
+
+/* ---- Checks, filters, routes and saving ---- */
+const FILE_TYPES = ['pdf', 'png', 'jpg', 'jpeg', 'csv', 'txt', 'md', 'json', 'xml', 'step', 'stp', 'cs', 'xaml', 'py', 'js', 'ts',
+  'html', 'css', 'sql', 'st', 'scl', 'src', 'dat', 'ls', 'script'];
+const MAX_BYTES = 50000000;
+
+function checkFile(name, bytes) {
+  const type = /[^.]\.([^.\\/]+)$/.exec(String(name));
+  if (!type) return 'it has no file type, such as .pdf';
+  if (!FILE_TYPES.includes(type[1].toLowerCase())) return 'the type .' + type[1] + ' is not allowed';
+  if (!(bytes > 0)) return 'it is empty';
+  if (bytes > MAX_BYTES) return 'it is larger than 50 MB';
+  return null;
+}
+
+function checkProject(name) {
+  return /^[A-Za-z0-9-]{1,40}$/.test(String(name)) ? null : 'Use 1 to 40 letters, digits and dashes, with no spaces.';
+}
+
+function filterJobs(jobs, { text = '', project = '', result = '' } = {}) {
+  const want = text.trim().toLowerCase();
+  return jobs.filter(j => (!project || j.project === project) && (!result || j.result === result)
+    && (!want || [j.name, j.project].some(v => String(v || '').toLowerCase().includes(want))));
+}
+
+// '#home', '#live' or '#job/<id>'. Anything else is Home.
+function parseRoute(hash) {
+  if (hash === '#live') return { view: 'live' };
+  const job = /^#job\/(.+)$/.exec(hash || '');
+  if (job) {
+    try { return { view: 'job', id: decodeURIComponent(job[1]) }; } catch { return { view: 'home' }; }
+  }
+  return { view: 'home' };
+}
+
+// Uploads the files not yet saved in this project, then the instruction once all of them are in.
+// A file that fails keeps its reason in .error; calling again retries only the failed ones.
+async function saveJob(files, project, text, api, progress) {
+  const todo = files.filter(f => f.savedIn !== project);
+  for (const [i, f] of todo.entries()) {
+    if (progress) progress(i + 1, todo.length, f);
+    try {
+      f.path = (await api.upload(project, f)).path;
+      f.savedIn = project;
+      f.error = null;
+    } catch (e) { f.error = e.message; }
+  }
+  const failed = files.filter(f => f.savedIn !== project);
+  if (failed.length) return { failed };
+  const answer = await api.instruction(project, text);
+  return { failed, path: answer.path, command: answer.command, files: files.map(f => f.path) };
+}
+</script>
+
+<script>
+const NAMES = { lead: 'Lead', frontend: 'Front end', backend: 'Back end', database: 'Database', robotics: 'Robotics',
+  electrical: 'Electrical', mechanical: 'Mechanical', instructions: 'Instructions', researcher: 'Researcher', reviewer: 'Reviewer' };
+const WORDS = { working: 'Working', waiting: 'Waiting for you', failed: 'Stopped by an error', blocked: 'Blocked', retry: 'Being redone',
+  queued: 'Queued', done: 'Done', idle: 'Idle' };
+const MARKS = { working: '▶', waiting: '?', failed: '!', blocked: '✕', retry: '↻', queued: '…', done: '✓' };
+const STATUS = { queued: 'Queued', in_progress: 'In progress', done: 'Done', retry: 'Being redone', blocked: 'Blocked' };
+const EVENTS = { agent_start: 'started', agent_done: 'finished', turn_done: 'finished its turn', prompt: 'received your message',
+  waiting: 'is waiting for you', blocked: 'was blocked', error: 'hit an error', tool_failed: 'had a failure' };
+const KINDS = { model: 'Model', read: 'Reading', write: 'Writing', command: 'Command', search: 'Search', web: 'Web', skill: 'Skill' };
+const ICONS = {
+  goal: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 8a4 4 0 100 8 4 4 0 000-8zM12 12h.01',
+  lead: 'M10 3h4v4h-4zM3 17h5v4H3zM16 17h5v4h-5zM12 7v5M5.5 17v-5h13v5',
+  frontend: 'M3 4h18v12H3zM8 21h8M12 16v5',
+  backend: 'M4 4h16v6H4zM4 14h16v6H4zM7 7h.01M7 17h.01',
+  database: 'M5 6c0-4 14-4 14 0s-14 4-14 0v12c0 4 14 4 14 0V6M5 12c0 4 14 4 14 0',
+  robotics: 'M4 21h9M8 21v-6l5-7 6 3v4M13 6a2 2 0 100 4 2 2 0 000-4z',
+  electrical: 'M13 2L5 14h6l-1 8 8-12h-6z',
+  mechanical: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3',
+  instructions: 'M5 3h11l3 3v15H5zM8 9h8M8 13h8M8 17h5',
+  researcher: 'M10 4a6 6 0 100 12 6 6 0 000-12zM15 15l5 5',
+  reviewer: 'M5 5h14v16H5zM9 3h6v4H9zM8 14l3 3 5-6',
+  other: 'M12 4a8 8 0 100 16 8 8 0 000-16z',
+  model: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
+  read: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7',
+  write: 'M4 20l1-4L16 5l3 3L8 19zM13 8l3 3',
+  command: 'M3 5h18v14H3zM7 9l3 3-3 3M12 15h5',
+  search: 'M10 4a6 6 0 100 12 6 6 0 000-12zM15 15l5 5',
+  web: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
+  skill: 'M12 3l3 6 6 1-4.5 4 1 6-5.5-3-5.5 3 1-6L3 10l6-1z',
+  upload: 'M12 16V4M7 9l5-5 5 5M4 15v5h16v-5',
+};
+const RESULTS = { running: '▶ Running', done: '✓ Done', blocked: '✕ Blocked', stopped: '■ Stopped' };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DEMO = location.protocol === 'file:' || new URLSearchParams(location.search).get('demo') === '1';
+
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null)); return n; };
+const span = (className, textContent, title) => el('span', title === undefined ? { className, textContent } : { className, textContent, title });
+const svg = (tag, attrs = {}, ...kids) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); n.append(...kids); return n; };
+const icon = name => svg('svg', { class: 'ic', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: Object.hasOwn(ICONS, name) ? ICONS[name] : ICONS.other }));
+const nameOf = id => { const s = String(id || 'unknown'); return Object.hasOwn(NAMES, s) ? NAMES[s] : s.charAt(0).toUpperCase() + s.slice(1); };
+
+// S is the live state. V is the state on the canvas: S, or a past job's state.
+let S = null, V = null, open = null, fit = true, seen = {}, linkLost = false;
+let route = parseRoute(location.hash), past = null, pastProblem = '';
+let home = DEMO ? demoHome() : null, homeStatus = DEMO ? 'ok' : 'loading', homeProblem = '', homeBusy = false;
+let chosen = [], saving = false, savedNames = new Set();
+const nodes = new Map();
+function changed(key, value) { const s = JSON.stringify(value); if (seen[key] === s) return false; seen[key] = s; return true; }
+
+const clock = t => String(t).slice(11, 19);
+function dur(sec) {
+  const s = Math.max(0, Math.round(sec));
+  return s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min ' + String(s % 60).padStart(2, '0') + ' s' : Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';
+}
+const isLive = state => state === 'working' || state === 'waiting';
+// Running time uses the server's clock, so it freezes when the connection is lost.
+function timeOf(d) {
+  if (!d.since) return '';
+  const end = isLive(d.state) ? V.now : d.at;
+  return end ? dur((Date.parse(end) - Date.parse(d.since)) / 1000) : '';
+}
+const usageText = u => (!u || u.available === false) ? 'usage not available' : fmtTokens(u.total) + ' tokens · ' + fmtCost(u);
+
+// Fills in the added fields when an older server does not send them.
+const taskData = t => ({ ...t, id: String(t.id), depends_on: Array.isArray(t.depends_on) ? t.depends_on : [],
+  state: t.state || (t.status === 'blocked' || t.status === 'done' || t.status === 'retry' ? t.status : 'queued'),
+  gate: t.gate || (t.status === 'retry' ? 'retry' : t.status === 'done' ? 'pass' : 'pending'),
+  uses: t.uses || [], files: t.files || [] });
+function leadData() {
+  if (V.lead) return { ...V.lead, uses: V.lead.uses || [] };
+  const a = (V.agents || {}).lead || {};
+  return { state: !a.state || a.state === 'idle' ? 'queued' : a.state, action: a.action || null, since: a.since || null, at: a.at || null, uses: [] };
+}
+const modelOf = d => (d.uses.find(u => u.kind === 'model') || {}).label;
+
+/* ---- Canvas ---- */
+function shownUses(uses) {
+  const picked = [], kinds = new Set();
+  for (const u of uses) if (!kinds.has(u.kind)) { kinds.add(u.kind); picked.push(u); }
+  picked.sort((a, b) => (b.kind === 'model') - (a.kind === 'model'));
+  for (const u of uses) if (picked.length < 4 && !picked.includes(u)) picked.push(u);
+  return picked.slice(0, 4);
+}
+function shortLabel(u) {
+  const label = String(u.label);
+  return (u.kind === 'read' || u.kind === 'write') ? label.split(/[\\/]/).filter(Boolean).pop() || label : label;
+}
+function resource(u) {
+  const circle = el('span', { className: 'circ k-' + u.kind }); circle.append(icon(u.kind));
+  return el('span', { className: 'r', title: u.label }, circle, span('rl', shortLabel(u)), span('rc', Object.hasOwn(KINDS, u.kind) ? KINDS[u.kind] : u.kind));
+}
+
+function nodeFor(key) {
+  let n = nodes.get(key);
+  if (!n) {
+    n = el('button', { type: 'button', onclick: () => show({ node: key }) });
+    n.dataset.key = key;
+    nodes.set(key, n);
+  }
+  return n;
+}
+function fillNode(n, key, agent, d, meta, after) {
+  const time = timeOf(d), word = WORDS[d.state] || d.state;
+  const quiet = !V.past && d.state === 'working' && d.at && Date.parse(V.now) - Date.parse(d.at) > 300000;
+  const action = (quiet ? 'No activity for ' + dur((Date.parse(V.now) - Date.parse(d.at)) / 1000) + '. ' : '') + (d.action || (d.state === 'queued' ? 'Not started' : 'No action recorded'));
+  n.className = 'node' + (key === 'lead' ? ' lead' : '');
+  n.dataset.state = d.state;
+  if (!changed('node ' + key, [agent, d.state, meta, action, time, usageText(d.usage), d.uses, after])) return;
+  const ico = span('ico', ''); ico.append(icon(agent));
+  const shown = shownUses(d.uses);
+  const tick = span('tick', MARKS[d.state] || '?'); tick.setAttribute('aria-hidden', 'true');
+  n.replaceChildren(...[
+    time ? span('time', time) : null, tick,
+    el('span', { className: 'card' }, ico, el('span', { className: 'info' },
+      span('name', nameOf(agent), nameOf(agent)), span('meta', meta, meta), span('act', action, action),
+      span('state', word + (time && isLive(d.state) ? ' · ' + time : '')), span('use', usageText(d.usage)))),
+    after ? span('after', after) : null,
+    el('span', { className: 'res' }, ...shown.map(resource)),
+    d.uses.length > shown.length ? span('more', '+' + (d.uses.length - shown.length) + ' more') : null,
+  ].filter(Boolean));
+}
+
+function place(n, x, y, w, h, order) { Object.assign(n.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px', order }); }
+
+function drawCanvas() {
+  const tasks = (V.tasks || []).map(taskData), lead = leadData();
+  const L = layout(tasks);
+  const LEAD_X = 144, LEAD_W = 300, GOAL_W = 468, SHIFT = GOAL_W + 48;
+  const width = tasks.length ? SHIFT + L.width : GOAL_W;
+  const height = Math.max(L.height, TOP + NODE_H + PAD);
+  const canvas = $('canvas');
+
+  // Panels are rebuilt only when the shape of the job changes.
+  const panels = [{ key: 'goal', x: 0, w: GOAL_W, order: 1, title: '01 · Goal and lead', text: 'You set the goal. The lead plans and hands out.' },
+    ...L.panels.map(p => p.key === 'work'
+      ? { ...p, x: p.x + SHIFT, order: 4, title: '02 · Specialists' + (p.mixed ? ' and checks' : ''), text: 'Each task waits for the ones linked into it.' }
+      : { ...p, x: p.x + SHIFT, order: 6, title: '03 · Checks', text: 'The reviewer scores finished work.' })];
+  if (changed('panels', [panels, height])) {
+    canvas.querySelectorAll('.panel').forEach(p => p.remove());
+    for (const p of panels) {
+      const box = el('div', { className: 'panel ' + p.key }, el('h2', { textContent: p.title }), el('p', { textContent: p.text }));
+      place(box, p.x, 0, p.w, height, p.order);
+      canvas.prepend(box);
+    }
+  }
+
+  let goal = canvas.querySelector('.goalnode');
+  if (!goal) {
+    const square = el('div', { className: 'sq' }); square.append(icon('goal'));
+    goal = el('div', { className: 'goalnode' }, square, el('b', { textContent: 'Goal' }), el('small'));
+    Object.assign(goal.style, { left: '24px', top: (TOP + 76 - 33) + 'px', order: 2 });
+    canvas.append(goal);
+  }
+  goal.querySelector('small').textContent = tasks.length ? tasks.length + (tasks.length === 1 ? ' task' : ' tasks') : 'no job yet';
+
+  const wanted = ['lead', ...L.nodes.map(n => n.id)];
+  for (const [key, n] of nodes) if (!wanted.includes(key)) { n.remove(); nodes.delete(key); delete seen['node ' + key]; }
+
+  const leadNode = nodeFor('lead');
+  place(leadNode, LEAD_X, TOP, LEAD_W, NODE_H, 3);
+  fillNode(leadNode, 'lead', 'lead', lead, (modelOf(lead) || 'model not recorded') + ' · plans and hands out', '');
+  if (!leadNode.isConnected) canvas.append(leadNode);
+
+  const at = { lead: { x: LEAD_X, y: TOP, w: LEAD_W } };
+  const byId = new Map(tasks.map(t => [t.id, t]));
+  for (const p of [...L.nodes].sort((a, b) => a.x - b.x || a.y - b.y)) {
+    const t = byId.get(p.id), n = nodeFor(p.id);
+    at[p.id] = { x: p.x + SHIFT, y: p.y, w: p.w };
+    place(n, p.x + SHIFT, p.y, p.w, p.h, t.owner === 'reviewer' ? 7 : 5);
+    const unknown = t.depends_on.filter(d => !byId.has(d));
+    const meta = t.id + ' · ' + (modelOf(t) || 'model not recorded') + (t.retries ? ' · retry ' + t.retries : '');
+    const after = [t.depends_on.length ? 'After ' + t.depends_on.join(', ') : '', unknown.length ? 'not in the queue: ' + unknown.join(', ') : '',
+      t.gate !== 'pending' ? 'link: ' + t.gate.toUpperCase() : ''].filter(Boolean).join(' · ');
+    fillNode(n, p.id, t.owner, t, meta, after);
+    if (!n.isConnected) canvas.append(n);
+  }
+
+  canvas.style.width = width + 'px';
+  canvas.style.height = height + 'px';
+  const moving = id => !V.stopped && !V.past && (id === 'lead' ? lead : byId.get(id)).state === 'working';
+  const links = [
+    { from: 'goal', to: 'lead', gate: 'pending' },
+    ...tasks.filter(t => at[t.id] && !L.links.some(l => l.to === t.id)).map(t => ({ from: 'lead', to: t.id, gate: 'pending' })),
+    ...L.links,
+  ].map(l => ({ ...l, moving: moving(l.to) }));
+  if (changed('links', [links, at, width, height])) drawLinks(links, at, width, height);
+  zoom();
+}
+
+function drawLinks(links, at, width, height) {
+  const marker = svg('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 11, markerHeight: 11, markerUnits: 'userSpaceOnUse', orient: 'auto' },
+    svg('path', { d: 'M0 0L10 5L0 10z', fill: '#38bdf8' }));
+  const wires = [], pills = [], taken = [];
+  for (const l of links) {
+    const a = l.from === 'goal' ? { x: 24, y: TOP, w: 73 } : at[l.from], b = at[l.to];
+    if (!a || !b) continue;
+    const x1 = a.x + a.w + 7, y1 = a.y + 76, x2 = b.x - 7, y2 = b.y + 76;
+    let d, px, py;
+    if (x2 > x1 && x2 - x1 <= GAP_X) {
+      const bend = (x2 - x1) / 2;
+      d = `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`;
+      px = (x1 + x2) / 2; py = (y1 + y2) / 2;
+    } else {
+      // A long link runs through the free lane above the target's row, never across a node.
+      const lane = b.y - 14;
+      d = `M${x1} ${y1}H${x1 + 30}V${lane}H${x2 - 30}V${y2}H${x2}`;
+      px = x2 - 90; py = lane;
+    }
+    wires.push(svg('path', { class: 'wire', d, 'marker-end': 'url(#arrow)' }));
+    if (l.moving) wires.push(svg('path', { class: 'flow', d }));
+    if (l.gate === 'pass' || l.gate === 'retry') {
+      while (taken.some(p => Math.abs(p[0] - px) < 52 && Math.abs(p[1] - py) < 20)) py += 22;
+      taken.push([px, py]);
+      const label = svg('text', { x: px, y: py + 4 });
+      label.textContent = l.gate.toUpperCase();
+      pills.push(svg('g', { class: l.gate }, svg('rect', { x: px - 24, y: py - 9, width: 48, height: 18, rx: 9 }), label));
+    }
+  }
+  let root = $('links');
+  if (!root) { root = svg('svg', { id: 'links', 'aria-hidden': 'true' }); $('canvas').append(root); }
+  root.setAttribute('width', width); root.setAttribute('height', height);
+  root.replaceChildren(svg('defs', {}, marker), ...wires, ...pills);
+}
+
+// Shrinks the canvas to the window, but not so far that the text is too small. Wider jobs scroll.
+function zoom() {
+  const width = parseFloat($('canvas').style.width) || 1;
+  $('canvas').style.zoom = fit ? Math.min(1, Math.max(.78, $('scroller').clientWidth / width)) : 1;
+}
+
+/* ---- The rest of the page ---- */
+function item(f) {
+  const bad = ['blocked', 'error', 'tool_failed'].includes(f.ev);
+  const what = f.ev === 'tool' ? f.text : (EVENTS[f.ev] || f.ev) + (f.text ? ': ' + f.text : '');
+  return el('li', {}, el('time', { textContent: clock(f.t) }), el('span', { className: bad ? 'bad' : '' }, el('b', { textContent: nameOf(f.agent) }), ' ' + what));
+}
+const fileLink = p => el('button', { type: 'button', className: 'link', textContent: p, onclick: () => show({ file: p }) });
+const empty = text => el('p', { className: 'empty', textContent: text });
+
+function drawNeeds() {
+  if (!changed('needs', S.needs)) return;
+  $('needs').replaceChildren(...S.needs.map(x => el('div', { className: 'need' + (x.kind === 'blocked' ? ' fault' : '') },
+    el('b', { textContent: x.kind === 'approval' ? 'Approve ' + x.id + '? ' : x.kind === 'permission' ? nameOf(x.agent) + ' needs permission. ' : x.id + ' needs your decision. ' }),
+    x.text + (x.kind === 'approval' ? '. In the terminal, type APPROVE ' + x.id + ' or REJECT ' + x.id + ' with a reason.'
+      : x.kind === 'permission' ? '. Answer in the terminal.' : '. Answer the lead in the terminal.'))));
+}
+function drawTasks() {
+  if (!changed('tasks', [V.tasks, V.problem])) return;
+  if (V.problem || !V.tasks.length) return $('tasks').replaceChildren(empty(V.problem || (V.past ? 'No tasks were recorded for this job.' : 'No tasks yet. In Claude Code, type /team-run with a project name and a goal.')));
+  const rows = V.tasks.map(t => el('tr', {}, el('td', { textContent: t.id }), el('td', { textContent: nameOf(t.owner) }),
+    el('td', { textContent: String(t.done_when || '') }), el('td', { textContent: (STATUS[t.status] || t.status) + (t.retries ? ', retry ' + t.retries : '') }),
+    el('td', {}, (t.files || []).length ? el('button', { type: 'button', className: 'link', textContent: t.files.length + (t.files.length === 1 ? ' file' : ' files'), onclick: () => show({ node: String(t.id) }) }) : null)));
+  $('tasks').replaceChildren(el('table', {}, el('thead', {}, el('tr', {}, ...['Task', 'Agent', 'Done when', 'Status', 'Results'].map(h => el('th', { textContent: h })))), el('tbody', {}, ...rows)));
+}
+function drawIdle() {
+  $('idle').hidden = !!V.past;
+  const tasks = V.tasks || [];
+  const list = Object.entries(V.agents || {}).filter(([id, a]) => id !== 'lead' &&
+    (a.state === 'idle' ? !tasks.some(t => t.owner === id) : !tasks.some(t => t.id === a.task || (t.owner === id && a.state === 'failed'))));
+  if (!changed('idle', list.map(([id, a]) => [id, a.state]))) return;
+  $('idle').replaceChildren(...list.length ? [el('span', { textContent: 'Not in this job:' }), ...list.map(([id, a]) =>
+    el('button', { type: 'button', textContent: nameOf(id) + ': ' + (WORDS[a.state] || a.state), onclick: () => show({ agent: id }) }))] : []);
+}
+
+// The header always shows the live job, on every screen.
+function drawHeader() {
+  const all = Object.values(S.agents || {}), working = all.filter(a => a.state === 'working').length, waiting = S.needs.length;
+  const line = (route.view === 'job' ? 'Live now: ' : '') + (S.stopped ? 'All agents stopped'
+    : (working ? working + (working === 1 ? ' agent' : ' agents') + ' working' : 'No agent is working') + (waiting ? ', ' + waiting + ' waiting for you' : ''));
+  if (!linkLost) {
+    if (changed('head', line)) { $('headline').textContent = line; document.title = (DEMO ? 'Dry run: ' : '') + line; }
+    $('link').textContent = S.stopped ? (DEMO ? 'Stopped in the dry run only. No real agent is affected.' : 'Every tool call is refused until you resume.')
+      : DEMO ? 'Simulated job. Nothing here is real.' : 'Live. Give work to the lead in your Claude Code terminal.';
+    $('stop').disabled = false;
+  }
+  $('stop').textContent = S.stopped ? 'Let agents continue' : 'Stop all agents';
+  $('stop').className = 'stop' + (S.stopped ? ' resume' : '');
+  const u = (S.job || {}).usage;
+  $('jobuse').textContent = (route.view === 'live' ? 'Job: ' : 'Live job: ') + (!u || u.available === false ? 'usage not available' : fmtTokens(u.total) + ' tokens, ' + fmtCost(u));
+  drawNeeds();
+}
+
+function drawJob() {
+  drawCanvas();
+  $('hint').hidden = !!(V.tasks.length && !V.problem);
+  $('hint').textContent = V.problem || (V.past ? 'No tasks were recorded for this job.' : 'No job yet. In Claude Code, type /team-run with a project name and a goal.');
+  drawIdle();
+  drawTasks();
+  if (changed('feed', V.feed)) $('feed').replaceChildren(V.feed.length ? el('ul', { className: 'feed' }, ...(V.past ? V.feed : V.feed.slice(0, 120)).map(item))
+    : empty(V.past ? 'No activity was recorded for this job.' : 'Nothing yet. Open this folder in Claude Code and activity appears here.'));
+  fillDetail();
+}
+
+// Draws the screen in the address bar from whatever data there is.
+function redraw() {
+  if (S) drawHeader();
+  if (route.view === 'home') drawHome();
+  else {
+    if (route.view === 'job') drawPast();
+    V = route.view === 'live' ? S : past && past.view;
+    $('jobbody').hidden = route.view === 'job' && !V;
+    if (V) drawJob();
+  }
+  // The header grows when a request arrives, so the side panel moves down with it.
+  if (open) $('detail').style.top = Math.max(0, $('top').getBoundingClientRect().bottom) + 'px';
+}
+
+// Called when new live data has arrived.
+function draw() {
+  linkLost = false;
+  document.body.classList.remove('stale');
+  redraw();
+}
+
+/* ---- Home ---- */
+const when = t => t ? Number(t.slice(8, 10)) + ' ' + (MONTHS[Number(t.slice(5, 7)) - 1] || '?') + ' ' + t.slice(0, 4) + ', ' + t.slice(11, 16) : 'date not known';
+const fmtSize = n => n < 1000 ? n + ' B' : n < 1000000 ? (n / 1000).toFixed(1) + ' kB' : (n / 1000000).toFixed(1) + ' MB';
+const count = (n, word) => n + ' ' + (n === 1 ? word : word === 'retry' ? 'retries' : word + 's');
+const tokensOf = u => (!u || u.available === false) ? 'not available' : fmtTokens(u.total) + ' tokens';
+
+// In the dry run the running row follows the simulated job.
+function liveJobs() {
+  if (!home) return [];
+  if (!DEMO || !S) return home.jobs;
+  const live = [S.lead, ...S.tasks].some(t => isLive(t.state));
+  const result = S.stopped ? 'stopped' : live ? 'running' : S.tasks.some(t => t.state === 'blocked') ? 'blocked' : 'done';
+  return home.jobs.map(j => j.result !== 'running' ? j : { ...j, result, ended: result === 'running' ? null : S.now,
+    tasks: S.tasks.length, retries: S.tasks.reduce((n, t) => n + t.retries, 0), usage: S.job.usage, opensLive: true });
+}
+
+function setOptions(select, options) {
+  if (!changed('options ' + select.id, options)) return;
+  const before = select.value;
+  select.replaceChildren(...options.map(([value, textContent]) => el('option', { value, textContent })));
+  if (options.some(o => o[0] === before)) select.value = before;
+}
+
+function drawRunning() {
+  if (!S) {
+    $('runtitle').textContent = linkLost ? 'The monitor is disconnected, so it is not known what is running.' : 'Asking the monitor';
+    $('runlist').replaceChildren(); $('runuse').textContent = '';
+    return;
+  }
+  const tasks = (S.tasks || []).map(taskData);
+  const lead = S.lead || (S.agents || {}).lead || {};
+  const busy = tasks.filter(t => isLive(t.state)).map(t => ({ who: t.id + ' ' + nameOf(t.owner), d: t }));
+  if (!busy.length && isLive(lead.state)) busy.push({ who: 'Lead', d: lead });
+  const job = (home ? home.jobs : []).find(j => j.result === 'running');
+  const title = S.stopped ? 'All agents stopped.' : busy.length ? (job ? (job.project || 'project not known') + ': ' + job.name : 'A job is running.') : 'Nothing is running now.';
+  $('runtitle').textContent = (linkLost ? 'Out of date, the monitor is disconnected. ' : '') + title;
+  const lines = busy.map(b => b.who + ': ' + (WORDS[b.d.state] || b.d.state) + '. ' + (b.d.action || 'No action recorded'));
+  if (changed('runlist', lines)) $('runlist').replaceChildren(...lines.map(textContent => el('li', { textContent })));
+  $('runuse').textContent = busy.length || tasks.length ? (busy.length ? 'This job: ' : 'Last job, ' + count(tasks.length, 'task') + ': ') + usageText((S.job || {}).usage) : '';
+}
+
+function drawForm() {
+  const ready = !!home && homeStatus !== 'unavailable';
+  setOptions($('project'), home && home.projects.length ? home.projects.map(p => [p, p]) : [['', 'No project yet']]);
+  for (const id of ['project', 'newproject', 'drop', 'save', 'padd']) $(id).disabled = !ready || saving;
+  $('instruction').readOnly = saving;
+  $('save').textContent = saving ? 'Saving' : chosen.some(f => f.error) ? 'Try again' : 'Save and get the command';
+  // While saving, this line shows the upload progress.
+  if (!saving) $('formnote').textContent = ready ? '' : homeStatus === 'loading' ? 'Loading projects' : homeStatus === 'unavailable'
+    ? 'History and uploads are not available yet. This monitor server does not offer them. Live job works as before.'
+    : 'Projects could not be loaded, so nothing can be saved. ' + homeProblem;
+  $('savenote').hidden = !DEMO;
+}
+
+function drawFiles() {
+  $('files').replaceChildren(...chosen.map(f => {
+    const remove = el('button', { type: 'button', className: 'btn', textContent: 'Remove', disabled: saving,
+      onclick: () => { chosen = chosen.filter(x => x !== f); $('formmsg').textContent = ''; drawFiles(); drawForm(); $('drop').focus(); } });
+    remove.setAttribute('aria-label', 'Remove ' + f.name);
+    return el('li', {}, span('cut', f.name, f.name), span('size', fmtSize(f.size)), remove,
+      f.error ? span('state2 err', '! Not uploaded: ' + f.error)
+        : f.path ? span('state2', '✓ Saved as ' + f.path + '. Removing it here does not delete the saved file.') : null);
+  }));
+}
+
+function drawHistory() {
+  const note = $('histnote'), box = $('hist');
+  const jobs = liveJobs();
+  setOptions($('fproject'), [['', 'All projects'], ...[...new Set([...(home ? home.projects : []), ...jobs.map(j => j.project).filter(Boolean)])].map(p => [p, p])]);
+  note.textContent = homeStatus === 'ok' ? '' : homeStatus === 'loading' ? 'Loading history'
+    : homeStatus === 'unavailable' ? 'History and uploads are not available yet. This monitor server does not offer them.'
+    : (home ? 'This list is out of date. ' : 'History could not be loaded. ') + homeProblem;
+  const shown = filterJobs(jobs, { text: $('search').value, project: $('fproject').value, result: $('fresult').value });
+  const now = home && home.now;
+  const rows = shown.map(j => {
+    const end = j.ended || (DEMO && S ? S.now : now);
+    return { href: j.result === 'running' || j.opensLive ? '#live' : '#job/' + encodeURIComponent(j.id),
+      cells: [j.project || 'not known', when(j.started), count(j.tasks, 'task'), count(j.retries, 'retry'),
+        end && j.started ? dur((Date.parse(end) - Date.parse(j.started)) / 1000) : 'not known',
+        tokensOf(j.usage), fmtCost(j.usage), RESULTS[j.result] || j.result], name: j.name };
+  });
+  const usable = home && homeStatus !== 'unavailable';
+  if (!changed('hist', [usable, jobs.length, rows])) return;
+  const focused = box.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+  if (!usable) return box.replaceChildren();
+  if (!jobs.length) return box.replaceChildren(empty('No past jobs yet. History starts from the day this is installed.'));
+  if (!rows.length) return box.replaceChildren(empty('No job matches. Change the search or the filters.'));
+  box.replaceChildren(el('table', {},
+    el('thead', {}, el('tr', {}, ...['Job', 'Project', 'Date', 'Tasks', 'Retries', 'Duration', 'Tokens', 'Est. cost', 'Result'].map(h => el('th', { textContent: h })))),
+    el('tbody', {}, ...rows.map(r => el('tr', {}, el('td', {}, el('a', { href: r.href, className: 'cut', textContent: r.name, title: r.name })),
+      ...r.cells.map(textContent => el('td', { textContent })))))));
+  if (focused) { const link = [...box.querySelectorAll('a')].find(a => a.getAttribute('href') === focused); if (link) link.focus(); }
+}
+
+function drawHome() { drawRunning(); drawForm(); drawHistory(); }
+
+async function loadHome() {
+  if (DEMO || homeBusy) return;
+  homeBusy = true;
+  const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 10000);
+  try {
+    const r = await fetch('/api/home', { signal: abort.signal });
+    if (r.status === 404) homeStatus = 'unavailable';
+    else {
+      const data = await r.json();
+      if (!r.ok || data.error) { homeStatus = 'error'; homeProblem = data.error || 'The monitor answered with code ' + r.status + '.'; }
+      else { home = data; homeStatus = 'ok'; }
+    }
+  } catch { homeStatus = 'error'; homeProblem = 'The monitor did not answer. Start it again with start-monitor.bat.'; }
+  clearTimeout(timer);
+  homeBusy = false;
+  if (route.view === 'home') redraw();
+}
+
+/* ---- New job ---- */
+async function post(url, body, type, ms) {
+  const abort = new AbortController(), timer = setTimeout(() => abort.abort(), ms);
+  let r, data;
+  try {
+    r = await fetch(url, { method: 'POST', headers: { 'X-Monitor': '1', 'Content-Type': type }, body, signal: abort.signal });
+    data = await r.json().catch(() => null);
+  } catch { throw new Error('The monitor did not answer. Check that it is running, then try again.'); }
+  finally { clearTimeout(timer); }
+  if (!r.ok || !data || data.error) throw new Error((data && data.error) || 'The monitor refused the request (code ' + r.status + '). Try again.');
+  return data;
+}
+const postJson = (url, value) => post(url, JSON.stringify(value), 'application/json', 15000);
+
+// In the dry run the answers are made up and nothing leaves the page.
+const api = DEMO ? {
+  project: async name => ({ name }),
+  upload: async (project, f) => {
+    const dot = f.name.lastIndexOf('.');
+    let path = 'projects/' + project + '/inputs/' + f.name;
+    for (let n = 2; savedNames.has(path); n++) path = 'projects/' + project + '/inputs/' + f.name.slice(0, dot) + '-' + n + f.name.slice(dot);
+    savedNames.add(path);
+    return { path };
+  },
+  instruction: async project => {
+    const d = new Date(), two = n => String(n).padStart(2, '0');
+    const path = 'projects/' + project + '/inputs/job-' + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '-' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()) + '.md';
+    return { path, command: '/team-run ' + project + ' Follow ' + path };
+  },
+} : {
+  project: name => postJson('/api/project', { name }),
+  upload: (project, f) => post('/api/upload?project=' + encodeURIComponent(project) + '&name=' + encodeURIComponent(f.name), f.file, 'application/octet-stream', 120000),
+  instruction: (project, text) => postJson('/api/instruction', { project, text }),
+};
+
+function addFiles(list) {
+  if (saving || $('drop').disabled) return;
+  const refused = [];
+  for (const file of list) {
+    const why = checkFile(file.name, file.size);
+    if (why) refused.push(file.name + ': ' + why);
+    else if (!chosen.some(f => f.name === file.name && f.size === file.size && f.file.lastModified === file.lastModified)) {
+      chosen.push({ file, name: file.name, size: file.size });
+    }
+  }
+  $('filemsg').textContent = refused.length ? 'Not added. ' + refused.join('. ') + '.' : '';
+  $('result').hidden = true;
+  drawFiles(); drawForm();
+}
+
+async function addProject() {
+  const name = $('pname').value.trim(), why = checkProject(name);
+  $('perror').textContent = why || '';
+  if (why) return $('pname').focus();
+  $('padd').disabled = true;
+  try {
+    const made = (await api.project(name)).name;
+    if (!home.projects.includes(made)) home.projects.push(made);
+    closeProjectForm();
+    drawForm(); drawHistory();
+    $('project').value = made;
+  } catch (e) { $('perror').textContent = 'The project was not created. ' + e.message; }
+  $('padd').disabled = false;
+}
+function closeProjectForm() { $('projectform').hidden = true; $('pname').value = ''; $('perror').textContent = ''; $('newproject').focus(); }
+
+async function save() {
+  if (saving) return;
+  const project = $('project').value, text = $('instruction').value;
+  const problem = !project ? 'Choose a project, or make one with + New.'
+    : !text.trim() ? 'Write an instruction first.' : text.length > 20000 ? 'The instruction is longer than 20,000 characters. Shorten it.' : '';
+  $('formmsg').textContent = problem;
+  if (problem) return;
+  saving = true; $('result').hidden = true; $('filemsg').textContent = '';
+  drawForm(); drawFiles();
+  try {
+    const done = await saveJob(chosen, project, text, api, (n, total, f) => { $('formnote').textContent = 'Uploading file ' + n + ' of ' + total + ': ' + f.name; });
+    if (done.failed.length) {
+      $('formmsg').textContent = count(done.failed.length, 'file') + ' not uploaded. ' + done.failed.map(f => f.name + ': ' + f.error).join(' ')
+        + ' Your instruction and the other files are kept. Press Try again to send only what is missing, or remove the file.';
+    } else {
+      showResult(done);
+      chosen = []; $('instruction').value = ''; $('count').textContent = '0 of 20,000 characters';
+    }
+  } catch (e) {
+    $('formmsg').textContent = 'The instruction was not saved. ' + e.message + ' Your text and files are kept, and saved files are not sent again.';
+  }
+  saving = false;
+  drawForm(); drawFiles();
+}
+
+function showResult(done) {
+  $('resulttitle').textContent = DEMO ? 'Dry run: nothing was saved. It would be saved as:' : 'Saved';
+  $('savedpaths').replaceChildren(...[...done.files, done.path].map(textContent => el('li', { textContent })));
+  $('pastehint').textContent = DEMO ? 'With the real monitor you paste this line into Claude Code. Here the files do not exist, so it is only an example.'
+    : 'Paste this line into Claude Code. The job starts there, and the lead shows you the plan.';
+  $('command').textContent = done.command;
+  $('copymsg').textContent = '';
+  $('result').hidden = false;
+}
+
+async function copyCommand() {
+  try {
+    await navigator.clipboard.writeText($('command').textContent);
+    $('copymsg').textContent = 'Copied.';
+  } catch {
+    getSelection().selectAllChildren($('command'));
+    $('command').focus();
+    $('copymsg').textContent = 'The clipboard is not available. The line is selected: press Ctrl+C.';
+  }
+}
+
+/* ---- Past job ---- */
+async function openPast(id) {
+  const stillHere = () => route.view === 'job' && route.id === id;
+  let data = null, problem = '';
+  if (DEMO) {
+    data = demoJob(id);
+    if (!data) problem = 'This job is not in the history.';
+  } else {
+    try {
+      const r = await fetch('/api/job?id=' + encodeURIComponent(id));
+      const answer = await r.json().catch(() => null);
+      if (r.ok && answer && !answer.error) data = answer;
+      else problem = (answer && answer.error) || (r.status === 404 ? 'This job could not be found, or history is not available yet.' : 'The monitor answered with code ' + r.status + '.');
+    } catch { problem = 'The monitor did not answer. Check that it is running, then try again.'; }
+  }
+  if (!stillHere()) return;
+  if (data && data.result === 'running') return location.replace('#live');
+  if (data) {
+    const state = data.state || {};
+    past = { ...data, view: { ...state, past: true, stopped: false, needs: [], tasks: state.tasks || [], feed: state.feed || [], now: state.now || data.ended } };
+  }
+  pastProblem = problem;
+  try { redraw(); }
+  catch (e) { console.error(e); past = null; pastProblem = 'This past job could not be drawn. Its files are still in the project folder.'; redraw(); }
+}
+
+function drawPast() {
+  if (!changed('past', [route.id, !!past, pastProblem])) return;
+  const back = el('a', { className: 'btn', href: '#home', textContent: 'Back to Home' });
+  $('pastbar').hidden = false;
+  $('pastextra').hidden = !past;
+  if (!past) {
+    $('pastbar').replaceChildren(el('p', { className: 'pastmark', textContent: 'Past job' }),
+      el('p', { className: pastProblem ? 'err' : '', textContent: pastProblem || 'Loading the past job' }),
+      el('div', { className: 'row' }, back, pastProblem ? el('button', { type: 'button', className: 'btn', textContent: 'Try again',
+        onclick: () => { pastProblem = ''; redraw(); openPast(route.id); } }) : null));
+    return;
+  }
+  const took = past.ended && past.started ? dur((Date.parse(past.ended) - Date.parse(past.started)) / 1000) : 'duration not known';
+  $('pastbar').replaceChildren(
+    el('p', { className: 'pastmark', textContent: 'Past job, read only, started ' + when(past.started) }),
+    el('h2', { textContent: past.name }),
+    el('p', { textContent: [past.project || 'project not known', RESULTS[past.result] || past.result, count(past.view.tasks.length, 'task'),
+      count(past.retries || 0, 'retry'), took, usageText(past.usage)].join(' · ') }),
+    back);
+  const block = (title, content) => el('section', { className: 'block' }, el('h2', { textContent: title }), content);
+  const approvals = past.approvals || [], files = past.files || [];
+  $('pastextra').replaceChildren(
+    block('Instruction', past.instruction ? el('pre', { textContent: past.instruction }) : empty('No instruction was recorded.')),
+    block('Files', files.length ? bullets(files.map(fileLink)) : empty('No files.')),
+    block('Approvals', approvals.length ? bullets(approvals.map(a => when(a.at) + ': ' + a.verdict + ' ' + a.id + ', ' + a.action)) : empty('No approvals.')),
+    block('Brief', past.brief ? el('pre', { textContent: past.brief }) : empty('No brief was written.')));
+}
+
+/* ---- Screens ---- */
+function applyRoute() {
+  route = parseRoute(location.hash);
+  if (open) hide();
+  // The canvas is emptied so that one job never shows on top of another.
+  V = null; past = null; pastProblem = '';
+  nodes.clear();
+  $('canvas').replaceChildren();
+  $('canvas').removeAttribute('style');
+  for (const key of Object.keys(seen)) if (/^(node |panels|links|tasks|feed|idle|detail|past|head)/.test(key)) delete seen[key];
+  $('tasks').replaceChildren(empty('Loading'));
+  $('feed').replaceChildren(empty('Loading'));
+  $('idle').replaceChildren();
+  $('hint').hidden = true;
+  $('pastbar').hidden = true;
+  $('pastextra').hidden = true;
+  $('home').hidden = route.view !== 'home';
+  $('job').hidden = route.view === 'home';
+  $('democtl').hidden = route.view !== 'live';
+  document.body.classList.toggle('past', route.view === 'job');
+  for (const [id, view] of [['navhome', 'home'], ['navlive', 'live']]) {
+    if (route.view === view) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+  }
+  redraw();
+  if (route.view === 'job') openPast(route.id);
+  if (route.view === 'home') loadHome();
+  window.scrollTo(0, 0);
+}
+
+/* ---- Details panel ---- */
+let opener = null;
+function show(what) {
+  if (!V) return;
+  if ($('detail').hidden) opener = document.activeElement;
+  open = what; delete seen.detail;
+  $('detail').hidden = false;
+  $('detail').style.top = Math.max(0, $('top').getBoundingClientRect().bottom) + 'px';
+  if (what.file) showFile(what.file); else fillDetail();
+  $('detail').scrollTop = 0;
+  $('dclose').focus();
+}
+function hide() {
+  open = null; $('detail').hidden = true;
+  if (opener && opener.isConnected) opener.focus();
+}
+function setDetail(title, parts) { $('dtitle').textContent = title; $('dbody').replaceChildren(...parts.flat().filter(Boolean)); }
+const heading = text => el('h3', { textContent: text });
+const para = text => el('p', { textContent: text });
+const bullets = list => el('ul', {}, ...list.map(x => el('li', {}, x)));
+function activity(agent) {
+  const mine = V.feed.filter(f => f.agent === agent).slice(0, 60);
+  return [heading('Activity of ' + nameOf(agent)), mine.length ? el('ul', { className: 'feed' }, ...mine.map(item)) : empty('No activity yet.')];
+}
+
+function fillDetail() {
+  if (!open || open.file || !V) return;
+  if (open.agent) {
+    const a = (V.agents || {})[open.agent];
+    if (!a) return hide();
+    if (!changed('detail', [a, V.feed])) return;
+    return setDetail(nameOf(open.agent), [para(WORDS[a.state] || a.state), a.action ? para(a.action) : null,
+      a.last ? para('Last: ' + (a.last.task ? a.last.task + '. ' : '') + a.last.text) : para('No work yet.'), activity(open.agent)]);
+  }
+  const tasks = (V.tasks || []).map(taskData), isLead = open.node === 'lead';
+  const d = isLead ? leadData() : tasks.find(t => t.id === open.node);
+  if (!d) return hide();
+  const agent = isLead ? 'lead' : d.owner, u = d.usage, time = timeOf(d);
+  if (!changed('detail', [d, time, V.feed])) return;
+  const counts = {};
+  for (const x of d.uses) if (x.kind !== 'model') counts[KINDS[x.kind] || x.kind] = (counts[KINDS[x.kind] || x.kind] || 0) + 1;
+  const tokens = !u || u.available === false ? para('usage not available') : [
+    el('table', {}, el('tbody', {}, ...[['Input', u.input], ['Output', u.output], ['Cache write', u.cache_write], ['Cache read', u.cache_read], ['Total', u.total]]
+      .map(([k, v]) => el('tr', {}, el('td', { textContent: k }), el('td', { textContent: Number(v).toLocaleString('en-US') + ' tokens' }))))),
+    para(fmtCost(u) + (DEMO ? ' (sample figures)' : '. An estimate at API prices, not a bill.'))];
+  const inputs = [].concat(d.input || []);
+  setDetail(nameOf(agent) + (isLead ? '' : ', ' + d.id), [
+    para((WORDS[d.state] || d.state) + (time ? ', ' + time : '')),
+    d.action ? para(d.action) : null,
+    para('Model: ' + (modelOf(d) || 'not recorded')),
+    isLead ? null : [heading('Waits for'), d.depends_on.length ? bullets(d.depends_on.map(x => x + (tasks.some(t => t.id === x) ? '' : ' (not in the queue)'))) : empty('Nothing.'),
+      heading('Input'), inputs.length ? bullets(inputs.map(String)) : empty('None listed.'),
+      heading('Done when'), para(d.done_when || 'Not stated.'),
+      heading('Results'), d.files.length ? bullets(d.files.map(fileLink)) : empty('No files yet.')],
+    heading('Files and tools'), d.uses.length ? bullets(d.uses.map(x => clock(x.at) + '  ' + (KINDS[x.kind] || x.kind) + ': ' + x.label)) : empty('Nothing recorded yet.'),
+    Object.keys(counts).length ? para('Tools used: ' + Object.entries(counts).map(([k, v]) => k + ' ' + v + (v === 1 ? ' item' : ' items')).join(', ')) : null,
+    heading('Tokens'), tokens,
+    activity(agent),
+  ]);
+}
+
+async function showFile(p) {
+  if (DEMO) return setDetail(p, [para('This is a sample file name from the dry run. It has no content.')]);
+  const current = open;
+  setDetail(p, [para('Opening')]);
+  let part;
+  try {
+    const r = await (await fetch('/api/file?path=' + encodeURIComponent(p))).json();
+    part = r.error ? para(r.error) : el('pre', { textContent: r.text });
+  } catch { part = para('The file could not be opened. Check that the monitor is still running.'); }
+  if (open === current) setDetail(p, [part]);
+}
+
+$('dclose').onclick = hide;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && open) hide(); });
+$('zoom').onclick = () => { fit = !fit; $('zoom').textContent = fit ? 'Actual size' : 'Fit to width'; zoom(); };
+window.addEventListener('resize', zoom);
+window.addEventListener('hashchange', applyRoute);
+
+$('dropicon').append(icon('upload'));
+$('drop').onclick = () => $('picker').click();
+$('picker').onchange = () => { addFiles([...$('picker').files]); $('picker').value = ''; };
+$('drop').ondragover = e => { e.preventDefault(); if (!$('drop').disabled) { e.dataTransfer.dropEffect = 'copy'; $('drop').classList.add('over'); } };
+$('drop').ondragleave = e => { if (!$('drop').contains(e.relatedTarget)) $('drop').classList.remove('over'); };
+$('drop').ondrop = e => { e.preventDefault(); $('drop').classList.remove('over'); addFiles([...e.dataTransfer.files]); };
+// A file dropped anywhere else must not make the browser open it and leave the page.
+for (const type of ['dragover', 'drop']) window.addEventListener(type, e => {
+  const data = e.dataTransfer, target = e.target instanceof Element ? e.target : null;
+  if (!data || (target && target.closest('#drop:not(:disabled)'))) return;
+  if (!data.types.includes('Files') && target && target.closest('textarea, input')) return; // dragging text into a box
+  e.preventDefault();
+  if (type === 'dragover') data.dropEffect = 'none';
+});
+$('instruction').oninput = () => { $('count').textContent = $('instruction').value.length.toLocaleString('en-US') + ' of 20,000 characters'; $('formmsg').textContent = ''; };
+$('newproject').onclick = () => { $('projectform').hidden = false; $('pname').focus(); };
+$('pcancel').onclick = closeProjectForm;
+$('padd').onclick = addProject;
+$('pname').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addProject(); } if (e.key === 'Escape') closeProjectForm(); };
+$('save').onclick = save;
+$('copy').onclick = copyCommand;
+for (const id of ['search', 'fproject', 'fresult']) $(id).oninput = drawHistory;
+setInterval(() => { if (route.view === 'home') loadHome(); }, 5000);
+applyRoute();
+
+/* ---- Where the data comes from ---- */
+if (DEMO) {
+  let t = 0, playing = true, stopped = false, last = Date.now(), drawn = -1;
+  const render = force => {
+    const sec = Math.floor(t);
+    if (!force && sec === drawn) return;
+    drawn = sec;
+    S = demoState(sec); S.stopped = stopped;
+    $('slider').value = sec; $('dtime').textContent = sec + ' s of ' + DEMO_END + ' s';
+    $('play').textContent = playing && !stopped ? 'Pause' : 'Play';
+    $('play').disabled = stopped;
+    draw();
+  };
+  $('demo').hidden = false;
+  $('play').onclick = () => { if (t >= DEMO_END) t = 0; playing = !playing; last = Date.now(); render(true); };
+  $('restart').onclick = () => { t = 0; playing = true; stopped = false; last = Date.now(); render(true); };
+  $('slider').oninput = () => { t = Number($('slider').value); if (t >= DEMO_END) playing = false; render(true); };
+  $('stop').onclick = () => { stopped = !stopped; render(true); };
+  render(true);
+  setInterval(() => {
+    const now = Date.now();
+    if (playing && !stopped) {
+      t = Math.min(DEMO_END, t + (now - last) / 1000);
+      if (t >= DEMO_END) { playing = false; drawn = -1; }
+    }
+    last = now;
+    render(false);
+  }, 200);
+} else {
+  const lost = () => {
+    delete seen.head;
+    linkLost = true;
+    document.body.classList.add('stale');
+    $('headline').textContent = 'Monitor disconnected';
+    $('link').textContent = (S ? 'This screen is out of date and shows the last picture. ' : 'No data yet. ') + 'Start the monitor again with start-monitor.bat.';
+    if (route.view === 'home') drawRunning();
+  };
+  const tick = async once => {
+    let next = null;
+    const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 5000);
+    try {
+      const r = await fetch('/api/state', { signal: abort.signal });
+      if (!r.ok) throw new Error('state ' + r.status);
+      next = await r.json();
+    } catch { lost(); }
+    clearTimeout(timer);
+    if (next) {
+      S = next;
+      try { draw(); }
+      catch (e) { console.error(e); delete seen.head; $('link').textContent = 'Part of this screen could not be drawn. Use the terminal to check the team.'; }
+    }
+    if (once !== true) setTimeout(tick, 1000);
+  };
+  $('stop').disabled = false;
+  $('stop').onclick = async () => {
+    $('stop').disabled = true;
+    try {
+      const r = await fetch(S && S.stopped ? '/api/resume' : '/api/stop', { method: 'POST', headers: { 'X-Monitor': '1' } });
+      if (!r.ok) throw new Error('stop ' + r.status);
+    } catch {
+      $('link').textContent = 'That did not work. To stop the team, create a file named STOP.flag in the project folder.';
+      $('stop').disabled = false;
+      return;
+    }
+    tick(true);
+  };
+  tick();
+}
+</script>
+</body>
+</html>

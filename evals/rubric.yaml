@@ -1,0 +1,13 @@
+# scripts/check_review.py adds up the score from these numbers.
+pass_score: 85
+max_retries: 2
+
+points:
+  correct: 35      # builds, tests, arithmetic and sources were checked and hold up
+  done_check: 30   # meets every line of done_when
+  standards: 20    # follows standards/<discipline>.md and matches contracts/
+  safety: 15       # no hazard, bypassed interlock, secret or confidential data
+
+must_pass:
+  - correct
+  - safety

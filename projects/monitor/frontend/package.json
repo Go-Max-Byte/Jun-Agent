@@ -1,0 +1,7 @@
+{
+  "name": "agent-monitor-page",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  }
+}

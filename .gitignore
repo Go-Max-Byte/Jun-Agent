@@ -1,0 +1,9 @@
+# Activity logs: session ids and search text
+logs/*.jsonl
+
+# Temporary approval records
+approvals/granted/*.json
+
+# Python generated files
+__pycache__/
+*.pyc

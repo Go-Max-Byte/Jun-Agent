@@ -1,0 +1,108 @@
+# scripts/guard.py reads this file before every tool call.
+# Anything NOT listed here (sending, deploying, deleting, downloading to a PLC or
+# robot, other commands, connector tools, edits to the team's own rules)
+# is blocked until you type APPROVE <id>.
+
+safe_tools:
+  - Read
+  - Glob
+  - Grep
+  - LS
+  - Skill
+  - ToolSearch
+  - AskUserQuestion
+  - TodoWrite
+  - TaskCreate
+  - TaskUpdate
+  - TaskList
+  - TaskGet
+  - TaskOutput
+  - SubagentHandback
+
+web_tools:
+  - WebSearch
+  - WebFetch
+
+agents_with_web:
+  - researcher
+  - reviewer
+
+safe_scripts:
+  - check_handoff.py
+  - check_queue.py
+  - check_review.py
+
+agents_with_commands:
+  - frontend
+  - backend
+  - database
+  - robotics
+  - mechanical
+  - reviewer
+
+# Build and test. Claude Code asks you the first time, and you can choose to remember.
+# {path} is a path inside projects/ without spaces.
+test_commands:
+  - dotnet build {path}
+  - dotnet test {path}
+  - python -m pytest {path}
+  - npm --prefix {path} test
+  - npm --prefix {path} run build
+  - npm --prefix {path} run lint
+
+# These run a script or install something, so you are asked every time.
+ask_commands:
+  - python {path}
+  - dotnet run --project {path}
+  - dotnet new {pkg} -o {path}
+  - dotnet add {path} package {pkg}
+  - npm --prefix {path} install
+  - npm --prefix {path} install {pkg}
+
+# Who may write where. * stays inside one folder, ** includes subfolders.
+lead_writes:
+  - projects/*/PROJECT.md
+  - projects/*/contracts/**
+  - workspace/**
+  - tasks/queue.json
+  - logs/runs.csv
+  - audits/**
+  - approvals/pending.md
+  - evals/dry-run-report.md
+  - CHANGELOG.md
+
+frontend_writes:
+  - projects/*/frontend/**
+  - handoffs/*-frontend.md
+
+backend_writes:
+  - projects/*/backend/**
+  - handoffs/*-backend.md
+
+database_writes:
+  - projects/*/database/**
+  - handoffs/*-database.md
+
+robotics_writes:
+  - projects/*/robotics/**
+  - handoffs/*-robotics.md
+
+electrical_writes:
+  - projects/*/electrical/**
+  - handoffs/*-electrical.md
+
+mechanical_writes:
+  - projects/*/mechanical/**
+  - handoffs/*-mechanical.md
+
+instructions_writes:
+  - projects/*/instructions/**
+  - handoffs/*-instructions.md
+
+researcher_writes:
+  - research/**
+  - handoffs/*-researcher.md
+
+reviewer_writes:
+  - reviews/*
+  - handoffs/*-reviewer.md
